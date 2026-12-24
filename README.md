@@ -1,29 +1,53 @@
 # Twiggy Genie
 
-A React and TypeScript prototype for ordering food through chat. The goal is to let Genie and external MCP clients use the same cart and checkout rules.
+Food ordering sandbox for India AI Open. The default React screen talks to a Node 24 commerce API. Sign up with sample details, search the official catalogue, adjust quantities, preview, confirm and track a simulated delivery.
 
-**Current status — frontend prototype.** Explore, Genie, cart, orders, MCP Studio and the evaluation dashboard use browser fixtures. Displayed tokens, confirmations, timings, group links and evaluation scores are illustrative. There is no live checkout, deployed API, test login or measured agent result yet.
+**Status, 24 December** · Accounts, profiles, bearer authentication, menus, cart, order previews, cancellation and tracking are implemented. The original chat, MCP Studio and evaluation screens at /#demo are separate browser simulations. Their numbers are illustrative. The remote /mcp endpoint, tool-calling agent, M6 measurements and hosted release are pending.
 
-## Run locally
+## Run on Fedora or Linux
 
-Use Node 24 and npm. Run `npm ci`, then `npm run dev`. Run `npm run build` to type-check and bundle. No keys are required for the prototype. The settings in [.env.example](.env.example) are reserved for the future server.
-
-## Check the catalogue
-
-Download the [organizer dataset](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip), extract it under data/raw and run:
+Use Node 24.12 or newer in the 24.x line, npm, bash, curl, sha256sum and unzip.
 
 ```sh
-node scripts/check-dataset.mjs data/raw/twiggy_genie_v1
+npm ci
+bash dataset.sh
+npm test
+npm run build
+npm start
 ```
 
-This checks counts, unique IDs, dish ownership and basic field integrity. It does not seed a database or measure agent performance. The v1 archive has 120 restaurants (9 closed), 3,000 dishes and 40 cases with 13 distinct request texts. Profiles vary, so keep every case.
+Open http://127.0.0.1:3000. If you already have the organizer ZIP, replace the second command with `bash dataset.sh ~/Downloads/1797832421911-twiggy_genie_v1.zip`. The script verifies the original archive before extracting the JSON. It does not publish the dataset. For development keep npm start running and run npm run dev in another terminal. Vite proxies /api.
 
-## Planned external interface
+Use a disposable email, sample address and a unique test password (10–128 characters). There is no shared login. Try Bengaluru, veg, peanut and ₹500. Search Mysore Masala Dosa at Chaat Hub 1, preview one at ₹343 and confirm. Cancel within the first minute or watch four 30-second transitions. Edit profile clears the cart and previews. No real payment or delivery occurs.
 
-POST /api/eval/token with JSON such as `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}`. Each call must create a fresh account and return `{"token":"..."}`. Pass that value as a bearer token to /mcp using Streamable HTTP. These routes are pending.
+## Evaluator access
 
-See [architecture](ARCHITECTURE.md) and the [implementation and test plan](docs/PLAN.md).
+```sh
+curl -sS http://127.0.0.1:3000/api/eval/token \\
+  -H 'Content-Type: application/json' \\
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Each call returns a fresh account and a token in the token field. Use Authorization: Bearer TOKEN on subsequent API requests. Sessions last 24 hours. Keep tokens private. The future MCP transport must use the same identity.
+
+| Method | Route | Input |
+| --- | --- | --- |
+| POST | /api/signup, /api/login, /api/logout | Signup takes profile, address, email and password. Login takes email and password. Logout uses the bearer. |
+| GET, PUT | /api/profile | Full replacement with optional lat and lng |
+| GET | /api/restaurants | q, cuisine, min_rating, max_price, max_eta, min_spice, veg=true |
+| GET | /api/menu | restaurant_id=R001 |
+| GET, PUT | /api/cart | PUT sets dish_id and absolute quantity, zero removes |
+| POST | /api/preview | Empty JSON object |
+| GET, POST | /api/orders | POST uses confirmation_id. On confirm_again, ask the user again and send confirm_amount with the same ID. |
+| GET, POST | /api/track (GET), /api/cancel (POST) | order_id |
+
+## Verification and limits
+
+Run npm test with the dataset installed. Tests cover policy, account isolation, persistence, order state, preview reuse and HTTP authentication. These are integration tests, separate from the 40 agent evaluations. No agent metrics yet.
+
+See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and DB_PATH on a persistent volume. Use one server instance. Keep the database and tokens out of Git.
 
 ## AI usage log
 
-- 23 Dec 2026 — OpenAI Codex inspected the existing frontend and organizer data, prepared repository configuration, a dataset checker, documentation and a build workflow. Frontend provenance and later AI assistance should be recorded by the author before release.
+- 23 December · OpenAI Codex inspected the supplied prototype and data and prepared repository configuration, documentation, dataset checks and a build workflow.
+- 24 December · OpenAI Codex implemented the first commerce service, ordering screen, HTTP adapter, tests and setup instructions. The author should review these changes and record prior frontend assistance before submission.

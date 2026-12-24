@@ -1,6 +1,16 @@
 # Architecture
 
-Today AppContext holds browser state. The local engine calculates prices and simulates tools. Reloading the page cannot provide durable order history. The following design describes the intended migration.
+## Current implementation
+
+The root screen in src/Commerce.tsx calls server.mjs over same-origin HTTP. That adapter parses bearer credentials and JSON, then calls commerce.mjs. The original AppContext simulation is isolated at /#demo. The dataset loads into read-only process maps at startup. The service omits restaurant descriptions. Each restart reads the same organizer IDs.
+
+Node 24 SQLite holds users, session digests, versioned carts, preview digests and immutable order snapshots. Passwords use scrypt with random salts. A single process serializes synchronous cart mutations. A transaction consumes the preview, inserts the order and empties the cart together. An order advances every 30 seconds based on its stored timestamp. The browser polls every 10 seconds. A cancelled order stays cancelled. Charge only dish price times quantity. One restaurant per cart. The maximum prep time plus Haversine travel at 22 km/h determines ETA. The UI uses city centres until coordinates are supplied via API.
+
+This deployment needs durable disk and one writer. SQLite avoids an external database during development. Use PostgreSQL and row locks before scaling across instances. The in-memory request limiter sees the socket IP, so configure proxy-aware limits before public load. The demo cannot infer allergen cross-contact. Never rely on this catalogue for real medical decisions.
+
+## Target architecture
+
+The MCP, model and event streaming components below are planned.
 
 ```mermaid
 flowchart TD

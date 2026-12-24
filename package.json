@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server.mjs",
+    "test": "node --test commerce.test.mjs"
   },
   "dependencies": {
     "framer-motion": "^12.4.7",
