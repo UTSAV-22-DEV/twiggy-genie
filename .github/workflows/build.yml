@@ -13,3 +13,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: bash dataset.sh
+      - run: npm test
