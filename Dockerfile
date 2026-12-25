@@ -9,7 +9,7 @@ RUN bash dataset.sh && npm run build && npm test
 FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/data/raw/twiggy_genie_v1 ./catalogue
+COPY --from=build --chown=node:node /app/data/raw/twiggy_genie_v1 ./catalogue
 COPY --from=build /app/commerce.mjs /app/mcp.mjs /app/server.mjs ./
 RUN mkdir -p /app/state && chown node:node /app/state
 USER node
