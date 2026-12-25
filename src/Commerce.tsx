@@ -38,6 +38,17 @@ export default function Commerce(){
   const [preview,setPreview]=useState<Preview|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [mcpOpen,setMcpOpen]=useState(false);
+  const [mcpNames,setMcpNames]=useState<string[]>([]);
+  const [copied,setCopied]=useState(false);
+  async function discoverMcp(){
+    const response=await fetch('/mcp',{method:'POST',headers:{
+      'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:'Bearer '+sessionStorage.getItem('twiggy')
+    },body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
+    const data=await response.json();
+    if(!response.ok||data.error)throw Error('MCP connection failed');
+    setMcpNames(data.result.tools.map((t:{name:string})=>t.name));
+  }
   async function act(fn:()=>Promise<void>){
     setBusy(true);setError('');
     try{await fn()}catch(e){setError(e instanceof Error?e.message:'Request failed')}
@@ -67,9 +78,17 @@ export default function Commerce(){
     <header className="flex flex-wrap items-center justify-between gap-4 p-5 border-b border-stone-200">
       <h1 className="font-serif text-3xl text-[#1B4332]">Twiggy Genie</h1>
       <a href="#demo" className="underline">Chat prototype · simulated</a>
-      {signed&&<><button disabled={busy} onClick={()=>void act(async()=>{await refresh();setEdit(!edit)})}>{edit?'Back to menu':'Edit profile'}</button>
+      {signed&&<><button onClick={()=>{setMcpOpen(!mcpOpen);setCopied(false)}}>MCP connection</button><button disabled={busy} onClick={()=>void act(async()=>{await refresh();setEdit(!edit)})}>{edit?'Back to menu':'Edit profile'}</button>
       <button onClick={()=>void act(async()=>{await api('logout',{});sessionStorage.removeItem('twiggy');location.reload()})}>Log out</button></>}
     </header>
+    {signed&&mcpOpen&&<section className="max-w-3xl mx-auto my-4 rounded-2xl border border-stone-200 bg-white p-5 space-y-3">
+      <h2 className="font-serif text-2xl">Connect an MCP client</h2>
+      <p>Use Streamable HTTP and your bearer token. Keep the token private.</p>
+      <code className="block break-all">{location.origin}/mcp</code>
+      <button className={primary} onClick={()=>void act(async()=>{await navigator.clipboard.writeText(sessionStorage.getItem('twiggy')??'');setCopied(true)})}>{copied?'Copied':'Copy bearer token'}</button>
+      <button className="ml-3 underline" onClick={()=>void act(discoverMcp)}>Discover live tools</button>
+      {!!mcpNames.length&&<ul className="grid grid-cols-2 gap-2">{mcpNames.map(n=><li key={n} className="font-mono text-xs">{n}</li>)}</ul>}
+    </section>}
     {error&&<div role="alert" className="sticky top-0 bg-red-100 p-3 text-center text-red-900">{error}</div>}
     {(!signed||edit)?<form className={panel+' max-w-md mx-auto my-8'} onSubmit={e=>{
       e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));
