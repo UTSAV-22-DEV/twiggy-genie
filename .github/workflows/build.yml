@@ -15,3 +15,5 @@ jobs:
       - run: npm run build
       - run: bash dataset.sh
       - run: npm test
+      - run: npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.0
+      - run: node mcp-client-smoke.mjs
