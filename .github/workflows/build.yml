@@ -17,3 +17,11 @@ jobs:
       - run: npm test
       - run: npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.0
       - run: node mcp-client-smoke.mjs
+      - name: Build and smoke-test deployment container
+        run: |
+          docker build -t twiggy-ci .
+          docker volume create twiggy-ci-state
+          docker run -d --name twiggy-ci -p 127.0.0.1:3000:3000 -v twiggy-ci-state:/app/state twiggy-ci
+          trap 'docker logs twiggy-ci; docker rm -f twiggy-ci; docker volume rm twiggy-ci-state' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/health
+          TWIGGY_URL=http://127.0.0.1:3000 node mcp-client-smoke.mjs
