@@ -23,5 +23,5 @@ jobs:
           docker volume create twiggy-ci-state
           docker run -d --name twiggy-ci -p 127.0.0.1:3000:3000 -v twiggy-ci-state:/app/state twiggy-ci
           trap 'docker logs twiggy-ci; docker rm -f twiggy-ci; docker volume rm twiggy-ci-state' EXIT
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/health
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:3000/health
           TWIGGY_URL=http://127.0.0.1:3000 node mcp-client-smoke.mjs
