@@ -19,7 +19,7 @@ jobs:
       - run: node mcp-client-smoke.mjs
       - name: Build and smoke-test deployment container
         run: |
-          docker build -t twiggy-ci .
+          docker build --progress=plain -t twiggy-ci . >/tmp/twiggy-build.log 2>&1 || { tail -40 /tmp/twiggy-build.log; exit 1; }
           docker volume create twiggy-ci-state
           docker run -d --name twiggy-ci -p 127.0.0.1:3000:3000 -v twiggy-ci-state:/app/state twiggy-ci
           trap 'docker logs twiggy-ci; docker rm -f twiggy-ci; docker volume rm twiggy-ci-state' EXIT
