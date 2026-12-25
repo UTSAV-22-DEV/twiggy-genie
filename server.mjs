@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { commerce } from './commerce.mjs';
+import { handleMcp } from './mcp.mjs';
 
 export function server(service) {
   const limits=new Map();
@@ -37,6 +38,7 @@ export function server(service) {
         try{body=JSON.parse(raw||'{}')}catch{res.statusCode=400;return res.end('{"error":"Invalid JSON"}')}
       }
       const token=/^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1];
+      if(path==='/mcp')return await handleMcp(service,req,res,body,token);
       res.end(JSON.stringify(await service.call(req.method,path,body,token)));
     } catch(e) {
       res.statusCode=e.status??500;

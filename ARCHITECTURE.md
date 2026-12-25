@@ -8,9 +8,13 @@ Node 24 SQLite holds users, session digests, versioned carts, preview digests an
 
 This deployment needs durable disk and one writer. SQLite avoids an external database during development. Use PostgreSQL and row locks before scaling across instances. The in-memory request limiter sees the socket IP, so configure proxy-aware limits before public load. The demo cannot infer allergen cross-contact. Never rely on this catalogue for real medical decisions.
 
+## MCP transport
+
+server.mjs routes /mcp to handleMcp. The handler checks origin and bearer authentication before dispatching a JSON-RPC request. The static registry in mcp.mjs maps each required name to a typed input/output schema and a method in the commerce service. Both REST and MCP use the same cart and preview records. The agent should consume these exact tools. A fresh authenticated request is sufficient; there is no MCP session ID or server-sent event channel.
+
 ## Target architecture
 
-The MCP, model and event streaming components below are planned.
+The MCP layer is implemented; the model agent, PostgreSQL migration and event streaming components below are planned.
 
 ```mermaid
 flowchart TD

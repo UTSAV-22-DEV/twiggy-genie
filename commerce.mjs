@@ -127,9 +127,11 @@ export function commerce(file,dir,now=Date.now) {
           const options=[];
           for(const d of dishes.values()) {
             if(d.restaurant_id!==r.id || restriction(p,d)) continue;
+            if(b.diet && restriction({...p,diet:b.diet},d))continue;
+            if(Array.isArray(b.exclude_allergens) && restriction({...p,diet:'nonveg',allergens:b.exclude_allergens.map(a=>a==='peanuts'?'peanut':a==='tree_nuts'?'tree_nut':a)},d))continue;
             const eta=minutes+d.prep_minutes;
             if(!menu && (d.price>Math.min(p.budget,Number(b.max_price??Infinity)) || eta>Number(b.max_eta??Infinity) ||
-              (b.veg==='true' && d.veg_type!=='veg') || d.spice_level<Number(b.min_spice??0) ||
+              (b.veg==='true' && d.veg_type!=='veg') || d.spice_level<Number(b.min_spice??0) || d.spice_level>Number(b.max_spice??5) ||
               ![r.name,r.cuisine,d.name].join(' ').toLowerCase().includes((b.q??'').toLowerCase())))continue;
             options.push({...d,eta});
           }
@@ -143,7 +145,8 @@ export function commerce(file,dir,now=Date.now) {
         const {dish_id,quantity}=b;
         const dish=dishes.get(dish_id);
         requireThat(dish && Number.isInteger(quantity) && quantity>=0 && quantity<=99,'Invalid dish or quantity');
-        const updated=lines.filter(l=>l.dish_id!==dish_id);
+        if(b.replace_dish_id!==undefined)requireThat(lines.some(l=>l.dish_id===b.replace_dish_id),'No dish to replace',409);
+        const updated=lines.filter(l=>l.dish_id!==dish_id && l.dish_id!==b.replace_dish_id);
         if(quantity) {
           requireThat(updated.every(l=>dishes.get(l.dish_id).restaurant_id===dish.restaurant_id),'Clear cart before switching restaurants',409);
           updated.push({dish_id,quantity});
