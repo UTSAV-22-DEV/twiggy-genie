@@ -111,6 +111,20 @@ export async function turn(service,token,text,emit=()=>{}){
       if(!valid(item)||cart.total+(quantity-item.quantity)*item.price>limit)return reply('refuse','That edit exceeds your limits. Cart unchanged.');
       await call('add_to_cart',{dish_id:item.id,quantity});return await preview();
     }
+    if(/^(?:order |get )?(?:my |the )?usual[.!? ]*$/.test(q)){
+      if(cart.items.length)return reply('ask','Your cart has items. Would you like to clear it first?');
+      const past=(await service.call('GET','/api/orders',{},token)).find(o=>o.status!=='CANCELLED'&&o.city===p.city);
+      if(!past)return reply('ask','No previous order here yet. What would you like?');
+      if(past.items.length!==1)return reply('ask','Your last order had several dishes. Which one should I repeat?');
+      const old=past.items[0];
+      const menu=await call('get_menu',{restaurant_id:old.restaurant_id});
+      const current=menu.dishes.find(d=>d.id===old.id);
+      if(!menu.is_open||!current||!valid(current)||current.price*old.quantity>limit||
+        current.spice_level<(f.min_spice??0)||current.spice_level>(f.max_spice??5))
+        return reply('refuse','Your last dish is unavailable under your current preferences.');
+      await call('add_to_cart',{dish_id:current.id,quantity:old.quantity});
+      return await preview();
+    }
     const swap=edit&&/swap|replace|less spicy/.test(q);
     if(swap&&q.includes('less spicy'))f.max_spice=Math.min(2,item.spice_level-1);
     if(f.max_spice<0)return reply('refuse','This dish is already at the lowest spice level.');

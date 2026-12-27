@@ -2,7 +2,7 @@
 
 Food ordering sandbox for India AI Open. The default React screen talks to a Node 24 commerce API. Sign up with sample details, search the official catalogue, adjust quantities, preview, confirm and track a simulated delivery.
 
-**Status, 27 December** · Accounts, profiles, bearer authentication, menus, cart, order previews, cancellation and tracking are implemented. Use Try as guest for an isolated Bengaluru vegetarian profile with peanut excluded and a ₹500 budget. The current chat shares the MCP handlers with external clients. The authenticated Streamable HTTP /mcp endpoint exposes all eight tools. Public hosting is pending.
+**Status, 27 December** · Accounts, profiles, bearer authentication, menus, cart, order previews, cancellation and tracking are implemented. Use Try as guest for an isolated Bengaluru vegetarian profile with peanut excluded and a ₹500 budget. The current chat shares the MCP handlers with external clients. The authenticated Streamable HTTP /mcp endpoint exposes all eight tools. [Open the live app](https://twiggy-genie-utsav.onrender.com) or connect to https://twiggy-genie-utsav.onrender.com/mcp. Free hosting can take time to wake up. Use sample details only. Unless DATABASE_URL is configured, accounts and orders reset when the free instance sleeps or restarts. Say “order my usual” with an empty cart to preview the last non-cancelled single-dish order in your city. Multi-item orders require clarification.
 
 ## Run on Fedora or Linux
 
@@ -23,7 +23,7 @@ Use a disposable email, sample address and a unique test password (10–128 char
 ## Evaluator access
 
 ```sh
-curl -sS http://127.0.0.1:3000/api/eval/token \\
+curl -sS https://twiggy-genie-utsav.onrender.com/api/eval/token \\
   -H 'Content-Type: application/json' \\
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -65,7 +65,9 @@ podman volume create twiggy-state
 podman run --rm -p 127.0.0.1:3000:3000 -v twiggy-state:/app/state:U twiggy-genie
 ```
 
-For a public deployment use a single container instance behind HTTPS and a persistent volume mounted on /app/state. Set MCP_ALLOWED_ORIGINS to the deployed HTTPS origin. A serverless filesystem is unsuitable for this SQLite design. CI builds the container and exercises it with an SDK client. A public deployment still requires a persistent host.
+On Render choose Docker, Free, one instance and health path `/health`. Set MCP_ALLOWED_ORIGINS to the exact public HTTPS origin. Set DATABASE_URL privately to a PostgreSQL connection string with TLS (for Neon use sslmode=verify-full). The server initializes tables on startup. Switching databases starts with empty accounts. For local SQLite, mount a persistent volume on /app/state. Never commit a connection string.
+
+For a disposable PostgreSQL database, export TEST_DATABASE_URL and run `node --test postgres.test.mjs`. This writes a synthetic user and verifies reconnect and concurrent checkout. To exercise the public HTTP agent, run `TWIGGY_URL=https://twiggy-genie-utsav.onrender.com npm run eval`. This creates 40 test profiles. Remote model cost is unknown.
 
 ## Verification and limits
 
@@ -84,4 +86,4 @@ The grader checks diet, allergens, budget, order state and selected task outcome
 
 Chat uses a deterministic intent parser and the same validated tool entry point as /mcp. Optional server variables LLM_API_KEY, LLM_MODEL and LLM_URL enable an OpenAI-compatible keyword extraction tool for unfamiliar requests. Only enable this if sending unmatched messages to that provider is appropriate. This optional path has not been verified with a provider. Hinglish support covers selected phrases. Order changes stream through authenticated SSE with a five-second polling fallback. Conversation state expires after 30 minutes or a restart. There is no voice or group ordering.
 
-See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and DB_PATH on a persistent volume. Use one server instance. Keep the database and tokens out of Git.
+See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and use persistent storage. Use one server instance. Keep the database and tokens out of Git.

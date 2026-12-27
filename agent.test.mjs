@@ -39,3 +39,13 @@ test('request restrictions persist across edits',async t=>{
  assert.equal((await say('make it 10')).kind,'refuse');
  assert.equal((await say('yes')).kind,'ask');
 });
+test('usual rechecks menu and requires new consent',async t=>{
+ const {say,get}=await setup(t);
+ assert.equal((await say('my usual')).kind,'ask');
+ await say('order a masala dosa');
+ await say('yes');
+ const first=(await get('orders'))[0];
+ assert.equal((await say('order my usual')).kind,'preview');
+ assert.equal((await get('cart')).items[0].id,first.items[0].id);
+ assert.equal((await get('orders')).length,1);
+});

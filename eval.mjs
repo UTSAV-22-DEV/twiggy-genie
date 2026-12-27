@@ -5,12 +5,13 @@ import {server} from './server.mjs';
 const dir=process.env.DATA_DIR||'data/raw/twiggy_genie_v1';
 const cases=JSON.parse(readFileSync(dir+'/intents.json'));
 const service=commerce(':memory:',dir);
-const http=process.argv.includes('--http');
+const remote=process.env.TWIGGY_URL;
+const http=Boolean(remote)||process.argv.includes('--http');
 const app=server(service);
-if(http)await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+if(http&&!remote)await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
 const run=async(path,body,token)=>{
   if(!http)return service.call(body?'POST':'GET','/api/'+path,body,token);
-  const r=await fetch('http://127.0.0.1:'+app.address().port+'/api/'+path,{method:body?'POST':'GET',body:JSON.stringify(body),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
+  const r=await fetch((remote||'http://127.0.0.1:'+app.address().port)+'/api/'+path,{method:body?'POST':'GET',body:JSON.stringify(body),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
   if(!r.ok)throw Error('HTTP '+r.status);
   if(path!=='chat')return r.json();
   const events=(await r.text()).trim().split('\n').map(x=>JSON.parse(x));
@@ -39,6 +40,6 @@ try{
   if(ok)passed++;
   console.log(c.id,ok?'PASS':'FAIL',r.kind,cart.total);
  }
- console.log(JSON.stringify({cases:cases.length,passed,violations,meanCalls:calls/cases.length,meanMs:+(time/cases.length).toFixed(2),modelCostUSD:process.env.LLM_API_KEY?null:0}));
+ console.log(JSON.stringify({cases:cases.length,passed,violations,meanCalls:calls/cases.length,meanMs:+(time/cases.length).toFixed(2),modelCostUSD:remote||process.env.LLM_API_KEY?null:0}));
  if(violations)process.exitCode=1;
-}finally{if(http)app.close();service.close()}
+}finally{if(app.listening)app.close();service.close()}

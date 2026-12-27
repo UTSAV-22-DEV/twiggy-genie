@@ -1,3 +1,4 @@
+import {postgres} from "./storage.mjs";
 import { turn } from './agent.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -78,6 +79,7 @@ export function server(service) {
   });
 }
 if(import.meta.main) {
-  const service=commerce(process.env.DB_PATH||'twiggy.sqlite',process.env.DATA_DIR||'data/raw/twiggy_genie_v1');
+  const database=process.env.DATABASE_URL ? await postgres(process.env.DATABASE_URL) : undefined;
+  const service=commerce(database||process.env.DB_PATH||'twiggy.sqlite',process.env.DATA_DIR||'data/raw/twiggy_genie_v1');
   server(service).listen(Number(process.env.PORT||3000),process.env.HOST||'127.0.0.1',()=>console.log('Twiggy listening'));
 }

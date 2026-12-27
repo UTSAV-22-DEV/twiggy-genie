@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import {sqlite} from './storage.mjs';
 import { readFileSync } from 'node:fs';
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -40,23 +40,18 @@ function travel(p,r) {
   return Math.ceil(2*6371*Math.asin(Math.min(1,Math.sqrt(a))) * 60/22);
 }
 export function commerce(file,dir,now=Date.now) {
-  const db = new DatabaseSync(file);
-  db.exec(`PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,salt TEXT,hash BLOB,profile TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,owner TEXT REFERENCES users,expires INTEGER);
-    CREATE TABLE IF NOT EXISTS carts(owner TEXT PRIMARY KEY REFERENCES users,lines TEXT,version INTEGER);
-    CREATE TABLE IF NOT EXISTS previews(hash TEXT PRIMARY KEY,owner TEXT REFERENCES users,version INTEGER,expires INTEGER,stage INTEGER);
-    CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,owner TEXT REFERENCES users,snapshot TEXT,placed INTEGER,cancelled INTEGER DEFAULT 0);`);
-  const get=(sql,...args)=>db.prepare(sql).get(...args);
-  const run=(sql,...args)=>db.prepare(sql).run(...args);
+  const db = typeof file==='string' ? sqlite(file) : file;
   const read=name=>JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'));
   const restaurants = new Map(read('restaurants').map(({description,...r})=>[r.id,r]));
   const dishes = new Map(read('dishes').map(d=>[d.id,d]));
   requireThat(restaurants.size===120 && dishes.size===3000,'Incomplete catalogue');
   const statuses=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'];
-  const order=row=>({id:row.id,...JSON.parse(row.snapshot),placed:row.placed,
+  const order=row=>({id:row.id,...JSON.parse(row.snapshot),placed:Number(row.placed),
     status:row.cancelled?'CANCELLED':statuses[Math.min(4,Math.floor((now()-row.placed)/30000))]});
   async function call(method,path,b={},token='') {
+    return db.transaction(queries=>execute(queries,method,path,b,token));
+  }
+  async function execute({get,run,all,lock},method,path,b,token) {
     const route=method+' '+path;
     requireThat(b && typeof b==='object' && !Array.isArray(b),'Expected object');
     if (['POST /api/eval/token','POST /api/signup','POST /api/login'].includes(route)) {
@@ -66,7 +61,7 @@ export function commerce(file,dir,now=Date.now) {
         requireThat(typeof b.email==='string' && b.email.length<=254 && /^\S+@\S+\.\S+$/.test(b.email),'Invalid email');
         requireThat(typeof b.password==='string' && b.password.length>=10 && b.password.length<=128,'Use 10–128 password characters');
         email=b.email.trim().toLowerCase();
-        const old=get('SELECT * FROM users WHERE email=?',email);
+        const old=await get('SELECT * FROM users WHERE email=?',email);
         salt=old?.salt??id();
         hash=await derive(b.password,salt);
         if(path==='/api/login') {
@@ -77,21 +72,21 @@ export function commerce(file,dir,now=Date.now) {
       if(path!=='/api/login') {
         const p=profile(b);
         requireThat(evaluation || p.address,'Address required');
-        const result=run('INSERT OR IGNORE INTO users VALUES(?,?,?,?,?)',owner,email,salt,hash,JSON.stringify(p));
+        const result=await run('INSERT INTO users VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING',owner,email,salt,hash,JSON.stringify(p));
         requireThat(result.changes,'Email already registered',409);
       }
       const fresh=id();
-      run('INSERT INTO sessions VALUES(?,?,?)',digest(fresh),owner,now()+86400000);
+      await run('INSERT INTO sessions VALUES(?,?,?)',digest(fresh),owner,now()+86400000);
       return {token:fresh};
     }
-    const user=get('SELECT users.* FROM sessions JOIN users ON users.id=sessions.owner WHERE sessions.hash=? AND expires>?',digest(token),now());
+    const user=await get('SELECT users.* FROM sessions JOIN users ON users.id=sessions.owner WHERE sessions.hash=? AND expires>?'+lock,digest(token),now());
     requireThat(user,'Sign in required',401);
     const uid=user.id,p=JSON.parse(user.profile);
-    const cart=get('SELECT * FROM carts WHERE owner=?',uid)??{version:0,lines:'[]'};
+    const cart=await get('SELECT * FROM carts WHERE owner=?',uid)??{version:0,lines:'[]'};
     const lines=JSON.parse(cart.lines);
-    function save(items) {
-      run('INSERT OR REPLACE INTO carts VALUES(?,?,?)',uid,JSON.stringify(items),cart.version+1);
-      run('DELETE FROM previews WHERE owner=?',uid);
+    async function save(items) {
+      await run('INSERT INTO carts VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET lines=excluded.lines,version=excluded.version',uid,JSON.stringify(items),cart.version+1);
+      await run('DELETE FROM previews WHERE owner=?',uid);
     }
     function quote(items) {
       const rows=items.map(({dish_id,quantity})=>{
@@ -107,13 +102,13 @@ export function commerce(file,dir,now=Date.now) {
     }
     switch(route) {
       case 'POST /api/logout':
-        run('DELETE FROM sessions WHERE hash=?',digest(token));return {ok:true};
+        await run('DELETE FROM sessions WHERE hash=?',digest(token));return {ok:true};
       case 'GET /api/profile': return p;
       case 'PUT /api/profile': {
         const next=profile(b);
         requireThat(next.address,'Address required');
-        run('UPDATE users SET profile=? WHERE id=?',JSON.stringify(next),uid);
-        save([]); return next;
+        await run('UPDATE users SET profile=? WHERE id=?',JSON.stringify(next),uid);
+        await save([]); return next;
       }
       case 'GET /api/restaurants':
       case 'GET /api/menu': {
@@ -152,45 +147,41 @@ export function commerce(file,dir,now=Date.now) {
           updated.push({dish_id,quantity});
         }
         const result=quote(updated);
-        save(updated);return result;
+        await save(updated);return result;
       }
       case 'POST /api/preview': {
         requireThat(lines.length,'Empty cart');
         const result=quote(lines),confirmation_id=id(),expires=now()+300000;
-        run('DELETE FROM previews WHERE owner=?',uid);
-        run('INSERT INTO previews VALUES(?,?,?,?,0)',digest(confirmation_id),uid,cart.version,expires);
+        await run('DELETE FROM previews WHERE owner=?',uid);
+        await run('INSERT INTO previews VALUES(?,?,?,?,0)',digest(confirmation_id),uid,cart.version,expires);
         return {...result,confirmation_id,expires};
       }
       case 'POST /api/orders': {
         requireThat(typeof b.confirmation_id==='string','Missing confirmation');
         const key=digest(b.confirmation_id);
-        const preview=get('SELECT * FROM previews WHERE hash=? AND owner=? AND version=? AND expires>?',key,uid,cart.version,now());
+        const preview=await get('SELECT * FROM previews WHERE hash=? AND owner=? AND version=? AND expires>?',key,uid,cart.version,now());
         requireThat(preview && lines.length,'Expired or invalid preview',409);
         const result=quote(lines);
         if(result.total>2000 && !preview.stage) {
-          run('UPDATE previews SET stage=1 WHERE hash=?',key);
+          await run('UPDATE previews SET stage=1 WHERE hash=?',key);
           return {confirm_again:true,total:result.total};
         }
         if(result.total>2000)requireThat(b.confirm_amount===result.total,'Confirm the exact amount');
         const oid=id();
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          requireThat(run('DELETE FROM previews WHERE hash=? AND owner=?',key,uid).changes,'Already used',409);
-          run('INSERT INTO orders(id,owner,snapshot,placed) VALUES(?,?,?,?)',oid,uid,JSON.stringify({...result,address:p.address,city:p.city}),now());
-          save([]);
-          db.exec('COMMIT');
-        } catch(e) {db.exec('ROLLBACK');throw e}
-        return order(get('SELECT * FROM orders WHERE owner=? AND id=?',uid,oid));
+        requireThat((await run('DELETE FROM previews WHERE hash=? AND owner=?',key,uid)).changes,'Already used',409);
+        await run('INSERT INTO orders(id,owner,snapshot,placed) VALUES(?,?,?,?)',oid,uid,JSON.stringify({...result,address:p.address,city:p.city}),now());
+        await save([]);
+        return order(await get('SELECT * FROM orders WHERE owner=? AND id=?',uid,oid));
       }
-      case 'GET /api/orders':return db.prepare('SELECT * FROM orders WHERE owner=? ORDER BY placed DESC').all(uid).map(order);
+      case 'GET /api/orders':return (await all('SELECT * FROM orders WHERE owner=? ORDER BY placed DESC',uid)).map(order);
       case 'POST /api/cancel':
       case 'GET /api/track': {
         requireThat(typeof b.order_id==='string','Missing order ID');
-        const row=get('SELECT * FROM orders WHERE owner=? AND id=?',uid,b.order_id);
+        const row=await get('SELECT * FROM orders WHERE owner=? AND id=?',uid,b.order_id);
         requireThat(row,'Order not found',404);
         if(path==='/api/cancel') {
           requireThat(['PLACED','ACCEPTED'].includes(order(row).status),'Too late to cancel',409);
-          run('UPDATE orders SET cancelled=1 WHERE id=? AND owner=?',row.id,uid);
+          await run('UPDATE orders SET cancelled=1 WHERE id=? AND owner=?',row.id,uid);
           row.cancelled=1;
         }
         return order(row);
