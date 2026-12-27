@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,5 +26,5 @@ jobs:
           trap 'docker logs twiggy-ci; docker rm -f twiggy-ci; docker volume rm twiggy-ci-state' EXIT
           curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:3000/health
           TWIGGY_URL=http://127.0.0.1:3000 node mcp-client-smoke.mjs
-          npx playwright install chromium
+          npx playwright install --with-deps chromium >/tmp/browser-setup.log 2>&1 || { tail -20 /tmp/browser-setup.log; exit 1; }
           node ui-smoke.mjs
