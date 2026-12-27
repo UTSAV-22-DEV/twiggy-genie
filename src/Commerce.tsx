@@ -62,8 +62,25 @@ export default function Commerce(){
   useEffect(()=>{
     if(!signed)return;
     void act(refresh);
-    const timer=setInterval(()=>void api<Order[]>('orders').then(setOrders).catch(()=>setError('Order sync failed')),5000);
-    return ()=>clearInterval(timer);
+    const controller=new AbortController();
+    let timer:number|undefined;
+    async function subscribe(){
+      const r=await fetch('/api/order-events',{headers:{Authorization:'Bearer '+sessionStorage.getItem('twiggy')},signal:controller.signal});
+      if(!r.ok||!r.body)throw Error('No stream');
+      const stream=r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer='';
+      while(true){
+        const {done,value}=await stream.read();
+        if(done)throw Error('Disconnected');
+        buffer+=value;
+        const events=buffer.split('\n\n');buffer=events.pop()??'';
+        for(const event of events)if(event.startsWith('data: '))setOrders(JSON.parse(event.slice(6)));
+      }
+    }
+    void subscribe().catch(()=>{
+      if(!controller.signal.aborted)timer=window.setInterval(()=>void api<Order[]>('orders').then(setOrders).catch(()=>setError('Order sync failed')),5000);
+    });
+    return ()=>{controller.abort();window.clearInterval(timer)};
   },[signed]);
   function change(dish_id:string,quantity:number){
     void act(async()=>{setCart(await api<Cart>('cart',{dish_id,quantity},'PUT'));setPreview(null)});
