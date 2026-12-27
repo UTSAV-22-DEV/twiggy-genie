@@ -87,3 +87,14 @@ The grader checks diet, allergens, budget, order state and selected task outcome
 Chat uses a deterministic intent parser and the same validated tool entry point as /mcp. Optional server variables LLM_API_KEY, LLM_MODEL and LLM_URL enable an OpenAI-compatible keyword extraction tool for unfamiliar requests. Only enable this if sending unmatched messages to that provider is appropriate. This optional path has not been verified with a provider. Hinglish support covers selected phrases. Order changes stream through authenticated SSE with a five-second polling fallback. Conversation state expires after 30 minutes or a restart. There is no voice or group ordering.
 
 See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and use persistent storage. Use one server instance. Keep the database and tokens out of Git.
+
+## AI usage log
+
+OpenAI Codex assisted with development and testing. Work began with a supplied frontend prototype.
+
+- **23 December 2026** — Reviewed the prototype and dataset, configured the repository and added dataset checks, documentation and a build workflow.
+- **24 December 2026** — Implemented the commerce service, HTTP API and ordering screen, wrote tests and documented local setup.
+- **25 December 2026** — Implemented the authenticated MCP endpoint, tool schemas and connection panel, added an SDK client test and configured Docker.
+- **27 December 2026** — Implemented streaming chat, repeat orders, PostgreSQL support and the evaluation runner. Updated the UI and tests, deployed to Render, connected Neon and verified cart persistence across a redeployment.
+
+See [the build plan and prompts](docs/PLAN.md) for more context.
