@@ -1,3 +1,4 @@
+import Chat from './Chat';
 import { useEffect, useState } from 'react';
 import { ShoppingBag, Leaf, ArrowRight } from 'lucide-react';
 
@@ -61,7 +62,7 @@ export default function Commerce(){
   useEffect(()=>{
     if(!signed)return;
     void act(refresh);
-    const timer=setInterval(()=>void api<Order[]>('orders').then(setOrders).catch(()=>setError('Order sync failed')),10000);
+    const timer=setInterval(()=>void api<Order[]>('orders').then(setOrders).catch(()=>setError('Order sync failed')),5000);
     return ()=>clearInterval(timer);
   },[signed]);
   function change(dish_id:string,quantity:number){
@@ -77,7 +78,10 @@ export default function Commerce(){
   return <div className="h-screen overflow-y-auto bg-[#FAF8F4] text-stone-900 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-4 p-5 border-b border-stone-200">
       <h1 className="font-serif text-3xl text-[#1B4332]">Twiggy Genie</h1>
-      <a href="#demo" className="underline">Chat prototype · simulated</a>
+      {!signed&&<button className={primary} disabled={busy} onClick={()=>void act(async()=>{
+        const {token}=await api<{token:string}>('eval/token',{...initial,address:'Demo address',allergens:['peanut']});
+        sessionStorage.setItem('twiggy',token);setSigned(true)
+      })}>Try as guest →</button>}
       {signed&&<><button onClick={()=>{setMcpOpen(!mcpOpen);setCopied(false)}}>MCP connection</button><button disabled={busy} onClick={()=>void act(async()=>{await refresh();setEdit(!edit)})}>{edit?'Back to menu':'Edit profile'}</button>
       <button onClick={()=>void act(async()=>{await api('logout',{});sessionStorage.removeItem('twiggy');location.reload()})}>Log out</button></>}
     </header>
@@ -90,7 +94,12 @@ export default function Commerce(){
       {!!mcpNames.length&&<ul className="grid grid-cols-2 gap-2">{mcpNames.map(n=><li key={n} className="font-mono text-xs">{n}</li>)}</ul>}
     </section>}
     {error&&<div role="alert" className="sticky top-0 bg-red-100 p-3 text-center text-red-900">{error}</div>}
-    {(!signed||edit)?<form className={panel+' max-w-md mx-auto my-8'} onSubmit={e=>{
+    {(!signed||edit)?<div className="max-w-5xl mx-auto my-8 grid md:grid-cols-2 items-center gap-8 px-5"><div className="rounded-[32px] bg-[#163F31] text-[#FAF8F4] p-8 md:p-12">
+      <Leaf size={36} className="text-[#E9BA8B]"/>
+      <h2 className="font-serif text-5xl md:text-7xl leading-none my-6">Dinner, in your own words.</h2>
+      <p className="text-lg text-[#E6D6A9] leading-relaxed">“Something spicy under ₹300, vegetarian, no peanuts.”</p>
+      <p className="mt-8 leading-relaxed">Explore 120 restaurants across six cities. Review every order before it goes through.</p>
+    </div><form className={panel+' shadow-sm'} onSubmit={e=>{
       e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));
       void act(async()=>{
         if(edit){await api('profile',profile,'PUT');await refresh();setEdit(false)}
@@ -103,9 +112,11 @@ export default function Commerce(){
       {(edit||register)&&fields}
       <button disabled={busy} className={primary}>{edit?'Save and clear cart':register?'Sign up':'Log in'}</button>
       {!edit&&<button className="ml-4 underline" type="button" onClick={()=>setRegister(!register)}>{register?'Log in instead':'Create account'}</button>}
-    </form>:<main className="max-w-6xl mx-auto p-5 grid gap-5 md:grid-cols-[1fr_340px]">
-      <section className="space-y-4">
-        <h2 className="font-serif text-3xl">{profile.city} · {profile.diet} · ₹{profile.budget}</h2>
+    </form></div>:<main className="max-w-6xl mx-auto p-5 grid gap-5 md:grid-cols-[1fr_340px]">
+      <section className="space-y-4 min-w-0">
+        <Chat refresh={refresh} busy={busy} setBusy={setBusy} status={orders[0]?.status??''}/>
+        <h2 className="font-serif text-3xl pt-4">Browse nearby</h2>
+        <h2 className="font-serif text-xl">{profile.city} · {profile.diet} · ₹{profile.budget}</h2>
         <p>ETA uses the city centre. Allergen filters rely on catalogue labels.</p>
         <form className="flex gap-2" onSubmit={e=>{e.preventDefault();const q=new FormData(e.currentTarget).get('q');void act(async()=>setRestaurants(await api('restaurants?q='+encodeURIComponent(String(q)))))}}>
           <input className={input} name="q" placeholder="Dish, cuisine or restaurant"/><button className={primary} disabled={busy}>Search</button>
@@ -120,7 +131,7 @@ export default function Commerce(){
           </div>)}
         </details>)}
       </section>
-      <aside className="space-y-4 md:sticky md:top-6 self-start">
+      <aside className="space-y-4 md:sticky md:top-6 self-start md:max-h-[90vh] md:overflow-auto">
         <div className={panel}><h2 className="text-xl font-serif"><ShoppingBag className="inline" size={18}/> Your cart</h2>
           {cart.items.map(i=><div key={i.id}>{i.name} · ₹{i.price*i.quantity}
             <div><button disabled={busy} className="p-2" onClick={()=>change(i.id,i.quantity-1)}>−</button>{i.quantity}<button disabled={busy} className="p-2" onClick={()=>change(i.id,i.quantity+1)}>+</button></div></div>)}
