@@ -15,7 +15,8 @@ jobs:
       - run: npm run build
       - run: bash dataset.sh
       - run: npm test
-      - run: npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.0
+      - run: npm run eval
+      - run: npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.0 playwright@1.56.1
       - run: node mcp-client-smoke.mjs
       - name: Build and smoke-test deployment container
         run: |
@@ -25,3 +26,5 @@ jobs:
           trap 'docker logs twiggy-ci; docker rm -f twiggy-ci; docker volume rm twiggy-ci-state' EXIT
           curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:3000/health
           TWIGGY_URL=http://127.0.0.1:3000 node mcp-client-smoke.mjs
+          npx playwright install chromium
+          node ui-smoke.mjs
