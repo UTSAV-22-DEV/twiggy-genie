@@ -39,6 +39,22 @@ export function server(service) {
         try{body=JSON.parse(raw||'{}')}catch{res.statusCode=400;return res.end('{"error":"Invalid JSON"}')}
       }
       const token=/^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1];
+      if(path==='/api/order-events' && req.method==='GET'){
+        const read=()=>service.call('GET','/api/orders',{},token);
+        const initial=await read();
+        res.setHeader('Content-Type','text/event-stream');
+        res.setHeader('X-Accel-Buffering','no');
+        let previous='';
+        function push(rows){
+          const data=JSON.stringify(rows);
+          if(data!==previous){res.write('data: '+data+'\n\n');previous=data}
+        }
+        push(initial);
+        const timer=setInterval(()=>read().then(push).catch(()=>res.end()),2000);
+        const heartbeat=setInterval(()=>res.write(': ping\n\n'),15000);
+        res.on('close',()=>{clearInterval(timer);clearInterval(heartbeat)});
+        return;
+      }
       if(path==='/api/chat' && req.method==='POST'){
         await service.call('GET','/api/profile',{},token);
         if(typeof body?.text!=='string'||!body.text.trim()||body.text.length>1000){res.statusCode=400;return res.end('{"error":"Invalid message"}')}

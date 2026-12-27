@@ -4,7 +4,7 @@
 
 The root screen in src/Commerce.tsx calls server.mjs over same-origin HTTP. That adapter parses bearer credentials and JSON, then calls commerce.mjs. The live chat in Chat.tsx reads newline-delimited JSON from POST /api/chat. Prototype screens are excluded from the entry point. The dataset loads into read-only process maps at startup. The service omits restaurant descriptions. Each restart reads the same organizer IDs.
 
-Node 24 SQLite holds users, session digests, versioned carts, preview digests and immutable order snapshots. Passwords use scrypt with random salts. A single process serializes synchronous cart mutations. A transaction consumes the preview, inserts the order and empties the cart together. An order advances every 30 seconds based on its stored timestamp. The browser polls every 5 seconds. A cancelled order stays cancelled. Charge only dish price times quantity. One restaurant per cart. The maximum prep time plus Haversine travel at 22 km/h determines ETA. The UI uses city centres until coordinates are supplied via API.
+Node 24 SQLite holds users, session digests, versioned carts, preview digests and immutable order snapshots. Passwords use scrypt with random salts. A single process serializes synchronous cart mutations. A transaction consumes the preview, inserts the order and empties the cart together. An order advances every 30 seconds based on its stored timestamp. An authenticated SSE endpoint checks status every two seconds and pushes changes, with a five-second browser polling fallback. A cancelled order stays cancelled. Charge only dish price times quantity. One restaurant per cart. The maximum prep time plus Haversine travel at 22 km/h determines ETA. The UI uses city centres until coordinates are supplied via API.
 
 This deployment needs durable disk and one writer. SQLite avoids an external database during development. Use PostgreSQL and row locks before scaling across instances. The in-memory request limiter sees the socket IP, so configure proxy-aware limits before public load. The demo cannot infer allergen cross-contact. Never rely on this catalogue for real medical decisions.
 
@@ -14,7 +14,7 @@ server.mjs routes /mcp to handleMcp. The handler checks origin and bearer authen
 
 ## Target architecture
 
-The MCP layer is implemented; the model agent, PostgreSQL migration and event streaming components below are planned.
+The MCP layer is implemented; the model planner and PostgreSQL migration remain planned.
 
 ```mermaid
 flowchart TD

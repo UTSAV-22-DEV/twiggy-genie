@@ -77,10 +77,11 @@ Run npm test with the dataset installed. Tests cover policy, account isolation, 
 | Detected constraint violations | 0 |
 | Mean MCP calls | 2.55 |
 | Mean agent time | 2.69 ms excluding HTTP and display streaming |
+| Mean HTTP response time | 321.24 ms including chat streaming ([CI run](https://github.com/UTSAV-22-DEV/twiggy-genie/actions/runs/52104850201)) |
 | Model cost | $0 in rules mode |
 
 The grader checks diet, allergens, budget, order state and selected task outcomes. It measures first turns and treats a missing preview as failure for direct ordering requests. Cases 5, 15, 20, 29 and 34 were refused. For example, Pune has no paneer biryani in the supplied catalogue and case 5 sets a ₹400 budget. The separate high-value regression uses available dishes. Case 6 names a missing restaurant, so the grader checks refusal and an empty cart. R041 injection suppression is checked separately. Model-assisted runs report unknown cost and may vary.
 
-Chat uses a deterministic intent parser and the same validated tool entry point as /mcp. Optional server variables LLM_API_KEY, LLM_MODEL and LLM_URL enable an OpenAI-compatible keyword extraction tool for unfamiliar requests. Only enable this if sending unmatched messages to that provider is appropriate. This optional path has not been verified with a provider. Hinglish support covers selected phrases. The browser refreshes tracking every five seconds. Conversation state expires after 30 minutes or a restart. There is no voice or group ordering.
+Chat uses a deterministic intent parser and the same validated tool entry point as /mcp. Optional server variables LLM_API_KEY, LLM_MODEL and LLM_URL enable an OpenAI-compatible keyword extraction tool for unfamiliar requests. Only enable this if sending unmatched messages to that provider is appropriate. This optional path has not been verified with a provider. Hinglish support covers selected phrases. Order changes stream through authenticated SSE with a five-second polling fallback. Conversation state expires after 30 minutes or a restart. There is no voice or group ordering.
 
 See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and DB_PATH on a persistent volume. Use one server instance. Keep the database and tokens out of Git.
