@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "start": "node server.mjs",
-    "test": "node --test commerce.test.mjs mcp.test.mjs"
+    "test": "node --test commerce.test.mjs mcp.test.mjs agent.test.mjs",
+    "eval": "node eval.mjs --http"
   },
   "dependencies": {
     "framer-motion": "^12.4.7",

@@ -2,15 +2,15 @@
 
 ## Current implementation
 
-The root screen in src/Commerce.tsx calls server.mjs over same-origin HTTP. That adapter parses bearer credentials and JSON, then calls commerce.mjs. The original AppContext simulation is isolated at /#demo. The dataset loads into read-only process maps at startup. The service omits restaurant descriptions. Each restart reads the same organizer IDs.
+The root screen in src/Commerce.tsx calls server.mjs over same-origin HTTP. That adapter parses bearer credentials and JSON, then calls commerce.mjs. The live chat in Chat.tsx reads newline-delimited JSON from POST /api/chat. Prototype screens are excluded from the entry point. The dataset loads into read-only process maps at startup. The service omits restaurant descriptions. Each restart reads the same organizer IDs.
 
-Node 24 SQLite holds users, session digests, versioned carts, preview digests and immutable order snapshots. Passwords use scrypt with random salts. A single process serializes synchronous cart mutations. A transaction consumes the preview, inserts the order and empties the cart together. An order advances every 30 seconds based on its stored timestamp. The browser polls every 10 seconds. A cancelled order stays cancelled. Charge only dish price times quantity. One restaurant per cart. The maximum prep time plus Haversine travel at 22 km/h determines ETA. The UI uses city centres until coordinates are supplied via API.
+Node 24 SQLite holds users, session digests, versioned carts, preview digests and immutable order snapshots. Passwords use scrypt with random salts. A single process serializes synchronous cart mutations. A transaction consumes the preview, inserts the order and empties the cart together. An order advances every 30 seconds based on its stored timestamp. The browser polls every 5 seconds. A cancelled order stays cancelled. Charge only dish price times quantity. One restaurant per cart. The maximum prep time plus Haversine travel at 22 km/h determines ETA. The UI uses city centres until coordinates are supplied via API.
 
 This deployment needs durable disk and one writer. SQLite avoids an external database during development. Use PostgreSQL and row locks before scaling across instances. The in-memory request limiter sees the socket IP, so configure proxy-aware limits before public load. The demo cannot infer allergen cross-contact. Never rely on this catalogue for real medical decisions.
 
 ## MCP transport
 
-server.mjs routes /mcp to handleMcp. The handler checks origin and bearer authentication before dispatching a JSON-RPC request. The static registry in mcp.mjs maps each required name to a typed input/output schema and a method in the commerce service. Both REST and MCP use the same cart and preview records. The agent should consume these exact tools. A fresh authenticated request is sufficient; there is no MCP session ID or server-sent event channel.
+server.mjs routes /mcp to handleMcp. The handler checks origin and bearer authentication before dispatching a JSON-RPC request. The static registry in mcp.mjs maps each required name to a typed input/output schema and a method in the commerce service. Both REST and MCP use the same cart and preview records. agent.mjs calls invoke directly, sharing the same tool schemas, validations and service calls without a loopback network request. A server-side session holds filters and a pending preview per token. Only a standalone affirmative turn can redeem that preview. Edits discard approval. The optional model may supply a search keyword only. A fresh authenticated request is sufficient; there is no MCP session ID or server-sent event channel.
 
 ## Target architecture
 

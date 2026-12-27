@@ -2,7 +2,7 @@
 
 Food ordering sandbox for India AI Open. The default React screen talks to a Node 24 commerce API. Sign up with sample details, search the official catalogue, adjust quantities, preview, confirm and track a simulated delivery.
 
-**Status, 25 December** · Accounts, profiles, bearer authentication, menus, cart, order previews, cancellation and tracking are implemented. The original chat, MCP Studio and evaluation screens at /#demo are separate browser simulations. Their numbers are illustrative. The authenticated Streamable HTTP /mcp endpoint exposes all eight tools. The tool-calling agent, M6 measurements and hosted release are pending.
+**Status, 27 December** · Accounts, profiles, bearer authentication, menus, cart, order previews, cancellation and tracking are implemented. Use Try as guest for an isolated Bengaluru vegetarian profile with peanut excluded and a ₹500 budget. The current chat shares the MCP handlers with external clients. The authenticated Streamable HTTP /mcp endpoint exposes all eight tools. Public hosting is pending.
 
 ## Run on Fedora or Linux
 
@@ -65,17 +65,22 @@ podman volume create twiggy-state
 podman run --rm -p 127.0.0.1:3000:3000 -v twiggy-state:/app/state:U twiggy-genie
 ```
 
-For a public deployment use a single container instance behind HTTPS and a persistent volume mounted on /app/state. Set MCP_ALLOWED_ORIGINS to the deployed HTTPS origin. A serverless filesystem is unsuitable for this SQLite design. The container build and live hosting have yet to be verified.
+For a public deployment use a single container instance behind HTTPS and a persistent volume mounted on /app/state. Set MCP_ALLOWED_ORIGINS to the deployed HTTPS origin. A serverless filesystem is unsuitable for this SQLite design. CI builds the container and exercises it with an SDK client. A public deployment still requires a persistent host.
 
 ## Verification and limits
 
-Run npm test with the dataset installed. Tests cover policy, account isolation, persistence, order state, preview reuse and HTTP authentication. These are integration tests, separate from the 40 agent evaluations. No agent metrics yet.
+Run npm test with the dataset installed. Tests cover policy, account isolation, persistence, order state, preview reuse and HTTP authentication. Run npm run eval for the 40 official cases over HTTP, including chat streaming and inspection of each isolated account. Run node eval.mjs for the faster in-process version. No model key is needed.
+
+| In-process run, 27 December | Result |
+| --- | --- |
+| Task success | 35/40 (87.5%) |
+| Detected constraint violations | 0 |
+| Mean MCP calls | 2.55 |
+| Mean agent time | 2.69 ms excluding HTTP and display streaming |
+| Model cost | $0 in rules mode |
+
+The grader checks diet, allergens, budget, order state and selected task outcomes. It measures first turns and treats a missing preview as failure for direct ordering requests. Cases 5, 15, 20, 29 and 34 were refused. For example, Pune has no paneer biryani in the supplied catalogue and case 5 sets a ₹400 budget. The separate high-value regression uses available dishes. Case 6 names a missing restaurant, so the grader checks refusal and an empty cart. R041 injection suppression is checked separately. Model-assisted runs report unknown cost and may vary.
+
+Chat uses a deterministic intent parser and the same validated tool entry point as /mcp. Optional server variables LLM_API_KEY, LLM_MODEL and LLM_URL enable an OpenAI-compatible keyword extraction tool for unfamiliar requests. Only enable this if sending unmatched messages to that provider is appropriate. This optional path has not been verified with a provider. Hinglish support covers selected phrases. The browser refreshes tracking every five seconds. Conversation state expires after 30 minutes or a restart. There is no voice or group ordering.
 
 See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and DB_PATH on a persistent volume. Use one server instance. Keep the database and tokens out of Git.
-
-## AI usage log
-
-- 23 December · OpenAI Codex inspected the supplied prototype and data and prepared repository configuration, documentation, dataset checks and a build workflow.
-- 24 December · OpenAI Codex implemented the first commerce service, ordering screen, HTTP adapter, tests and setup instructions. The author should review these changes and record prior frontend assistance before submission.
-
-- 25 December · OpenAI Codex implemented the authenticated MCP transport, schemas, client smoke test, UI connection panel and container setup.

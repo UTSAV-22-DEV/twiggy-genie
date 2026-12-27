@@ -10,7 +10,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build --chown=node:node /app/data/raw/twiggy_genie_v1 ./catalogue
-COPY --from=build /app/commerce.mjs /app/mcp.mjs /app/server.mjs ./
+COPY --from=build /app/commerce.mjs /app/mcp.mjs /app/agent.mjs /app/server.mjs ./
 RUN mkdir -p /app/state && chown node:node /app/state
 USER node
 ENV HOST=0.0.0.0 PORT=3000 DB_PATH=/app/state/twiggy.sqlite DATA_DIR=/app/catalogue

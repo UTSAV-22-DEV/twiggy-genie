@@ -1,3 +1,4 @@
+import { turn } from './agent.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
@@ -38,6 +39,20 @@ export function server(service) {
         try{body=JSON.parse(raw||'{}')}catch{res.statusCode=400;return res.end('{"error":"Invalid JSON"}')}
       }
       const token=/^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1];
+      if(path==='/api/chat' && req.method==='POST'){
+        await service.call('GET','/api/profile',{},token);
+        if(typeof body?.text!=='string'||!body.text.trim()||body.text.length>1000){res.statusCode=400;return res.end('{"error":"Invalid message"}')}
+        res.setHeader('Content-Type','application/x-ndjson');
+        const send=value=>res.write(JSON.stringify(value)+'\n');
+        try{
+          const result=await turn(service,token,body.text,tool=>send({tool}));
+          for(const part of result.message.match(/\S+\s*/g)??[]){
+            send({part});await new Promise(resolve=>setTimeout(resolve,18));
+          }
+          send({kind:result.kind});
+        }catch{send({part:'Could not finish this turn. Check your cart before trying again.'})}
+        return res.end();
+      }
       if(path==='/mcp')return await handleMcp(service,req,res,body,token);
       res.end(JSON.stringify(await service.call(req.method,path,body,token)));
     } catch(e) {
