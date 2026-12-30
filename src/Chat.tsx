@@ -5,6 +5,7 @@ type Message={query:string;answer:string;tools:Trace[];kind?:string};
 export default function Chat({refresh,busy,setBusy,status}:{refresh:()=>Promise<void>;busy:boolean;setBusy:(b:boolean)=>void;status:string}){
  const [messages,setMessages]=useState<Message[]>([]);
  const [draft,setDraft]=useState('');
+ const [allowModel,setAllowModel]=useState(false);
  const list=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[messages,status]);
  async function send(query:string){
@@ -14,7 +15,7 @@ export default function Chat({refresh,busy,setBusy,status}:{refresh:()=>Promise<
    setMessages(old=>[...old,next]);
    const update=(patch:Partial<Message>)=>{next={...next,...patch};const snapshot=next;setMessages(old=>[...old.slice(0,-1),snapshot])};
    try{
-     const response=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('twiggy'),'Content-Type':'application/json'},body:JSON.stringify({text:query})});
+     const response=await fetch('/api/chat',{method:'POST',headers:{Authorization:'Bearer '+sessionStorage.getItem('twiggy'),'Content-Type':'application/json'},body:JSON.stringify({text:query,allow_model:allowModel})});
      if(!response.ok||!response.body)throw Error('Chat unavailable');
      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
      let buffer='';
@@ -48,6 +49,9 @@ export default function Chat({refresh,busy,setBusy,status}:{refresh:()=>Promise<
      </div>)}
      {status&&<p className="text-xs font-medium text-emerald-800">Latest order · {status.replaceAll('_',' ')}</p>}
    </div>
+   <label className="block px-4 pb-3 text-xs text-stone-600">
+     <input type="checkbox" checked={allowModel} onChange={event=>setAllowModel(event.target.checked)}/> Allow external AI keyword search for unmatched messages in this chat, if enabled. Use sample data only.
+   </label>
    <form className="flex items-center gap-2 p-3 border-t" onSubmit={e=>{e.preventDefault();void send(draft)}}>
      <input maxLength={1000} aria-label="Message Genie" className="outline-none flex-1 min-w-0 p-2" placeholder="Ask Genie or edit your order…" value={draft} onChange={e=>setDraft(e.target.value)}/>
      <button aria-label="Send" className="rounded-full p-3 text-white bg-[#C85A2B] disabled:opacity-50" disabled={busy||!draft.trim()}><ArrowUp size={18}/></button>

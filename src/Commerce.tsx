@@ -28,10 +28,28 @@ async function api<T>(path:string,body?:object,method=body?'POST':'GET'):Promise
   if(!response.ok)throw Error(data.error);
   return data;
 }
+function showPrivacy(event:React.MouseEvent){
+  event.preventDefault();
+  const notice=document.querySelector<HTMLDetailsElement>('#privacy');
+  if(notice){notice.open=true;notice.scrollIntoView()}
+}
 export default function Commerce(){
   const [signed,setSigned]=useState(Boolean(sessionStorage.getItem('twiggy')));
   const [edit,setEdit]=useState(false);
   const [register,setRegister]=useState(true);
+  const [challenge,setChallenge]=useState('');
+  const [generation,setGeneration]=useState(0);
+  const [deleting,setDeleting]=useState(false);
+  useEffect(()=>{
+    if(signed||!register)return;
+    let current=true;
+    let timer:number;
+    setChallenge('');
+    void api<{challenge:string}>('signup-challenge').then(result=>{
+      if(current)timer=window.setTimeout(()=>setChallenge(result.challenge),1300);
+    }).catch(()=>{if(current)setError('Could not load the signup form. Refresh to retry.')});
+    return ()=>{current=false;window.clearTimeout(timer)};
+  },[signed,register,generation]);
   const [profile,setProfile]=useState(initial);
   const [restaurants,setRestaurants]=useState<Restaurant[]>([]);
   const [orders,setOrders]=useState<Order[]>([]);
@@ -62,25 +80,48 @@ export default function Commerce(){
   useEffect(()=>{
     if(!signed)return;
     void act(refresh);
-    const controller=new AbortController();
+    let controller:AbortController|undefined;
     let timer:number|undefined;
-    async function subscribe(){
-      const r=await fetch('/api/order-events',{headers:{Authorization:'Bearer '+sessionStorage.getItem('twiggy')},signal:controller.signal});
+    let delay=10000;
+    async function subscribe(signal:AbortSignal){
+      const r=await fetch('/api/order-events',{headers:{Authorization:'Bearer '+sessionStorage.getItem('twiggy')},signal});
       if(!r.ok||!r.body)throw Error('No stream');
       const stream=r.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer='';
-      while(true){
+      while(!signal.aborted){
         const {done,value}=await stream.read();
-        if(done)throw Error('Disconnected');
+        if(done)break;
         buffer+=value;
         const events=buffer.split('\n\n');buffer=events.pop()??'';
-        for(const event of events)if(event.startsWith('data: '))setOrders(JSON.parse(event.slice(6)));
+        for(const event of events)if(event.startsWith('data: ')){
+          setOrders(JSON.parse(event.slice(6)));delay=10000;
+        }
       }
     }
-    void subscribe().catch(()=>{
-      if(!controller.signal.aborted)timer=window.setInterval(()=>void api<Order[]>('orders').then(setOrders).catch(()=>setError('Order sync failed')),5000);
-    });
-    return ()=>{controller.abort();window.clearInterval(timer)};
+    async function connect(signal:AbortSignal){
+      try{await subscribe(signal)}
+      catch{
+        if(signal.aborted)return;
+        try{
+          const rows=await api<Order[]>('orders');
+          if(!signal.aborted)setOrders(rows);
+        }catch{if(!signal.aborted)setError('Order sync failed')}
+      }
+      if(!signal.aborted){
+        timer=window.setTimeout(()=>void connect(signal),delay);
+        delay=Math.min(60000,delay*2);
+      }
+    }
+    function stop(){controller?.abort();window.clearTimeout(timer)}
+    function visibility(){
+      stop();
+      if(document.hidden)return;
+      controller=new AbortController();
+      void connect(controller.signal);
+    }
+    visibility();
+    document.addEventListener('visibilitychange',visibility);
+    return ()=>{stop();document.removeEventListener('visibilitychange',visibility)};
   },[signed]);
   function change(dish_id:string,quantity:number){
     void act(async()=>{setCart(await api<Cart>('cart',{dish_id,quantity},'PUT'));setPreview(null)});
@@ -99,7 +140,7 @@ export default function Commerce(){
         const {token}=await api<{token:string}>('eval/token',{...initial,address:'Demo address',allergens:['peanut']});
         sessionStorage.setItem('twiggy',token);setSigned(true)
       })}>Try as guest →</button>}
-      {signed&&<><button onClick={()=>{setMcpOpen(!mcpOpen);setCopied(false)}}>MCP connection</button><button disabled={busy} onClick={()=>void act(async()=>{await refresh();setEdit(!edit)})}>{edit?'Back to menu':'Edit profile'}</button>
+      {signed&&<><button onClick={()=>{setMcpOpen(!mcpOpen);setCopied(false)}}>MCP connection</button><button disabled={busy} onClick={()=>void act(async()=>{await refresh();setDeleting(false);setEdit(!edit)})}>{edit?'Back to menu':'Edit profile'}</button>
       <button onClick={()=>void act(async()=>{await api('logout',{});sessionStorage.removeItem('twiggy');location.reload()})}>Log out</button></>}
     </header>
     {signed&&mcpOpen&&<section className="max-w-3xl mx-auto my-4 rounded-2xl border border-stone-200 bg-white p-5 space-y-3">
@@ -120,16 +161,39 @@ export default function Commerce(){
       e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));
       void act(async()=>{
         if(edit){await api('profile',profile,'PUT');await refresh();setEdit(false)}
-        else{const data=await api<{token:string}>(register?'signup':'login',{...profile,...body});sessionStorage.setItem('twiggy',data.token);setSigned(true)}
+        else{
+          try{
+            const data=await api<{token:string}>(register?'signup':'login',register?{...profile,...body,challenge}:body);
+            sessionStorage.setItem('twiggy',data.token);setSigned(true);
+          }catch(e){if(register)setGeneration(g=>g+1);throw e}
+        }
       });
     }}>
       <h2 className="text-3xl font-serif">{edit?'Your preferences':register?'Create your account':'Welcome back'}</h2>
-      <p>Competition sandbox · simulated deliveries. Use a sample address.</p>
-      {!edit&&<><input className={input} type="email" name="email" placeholder="Email" required/><input className={input} type="password" name="password" placeholder="Password · 10+ characters" minLength={10} required/></>}
+      <p>Competition sandbox · simulated deliveries. Use sample details only.</p>
+      {!edit&&<p className="text-xs">Read the <a className="underline" href="#privacy" onClick={showPrivacy}>privacy notice and terms</a> before creating an account.</p>}
+      {!edit&&register&&<input hidden name="website" autoComplete="off" tabIndex={-1}/> }
+      {!edit&&<><input className={input} type="email" name="email" placeholder="Email" required/><input className={input} type="password" name="password" placeholder="Password · 10+ characters" minLength={10} maxLength={128} required/></>}
       {(edit||register)&&fields}
-      <button disabled={busy} className={primary}>{edit?'Save and clear cart':register?'Sign up':'Log in'}</button>
+      <button disabled={busy||(!edit&&register&&!challenge)} className={primary}>{edit?'Save and clear cart':register?'Sign up':'Log in'}</button>
       {!edit&&<button className="ml-4 underline" type="button" onClick={()=>setRegister(!register)}>{register?'Log in instead':'Create account'}</button>}
-    </form></div>:<main className="max-w-6xl mx-auto p-5 grid gap-5 md:grid-cols-[1fr_340px]">
+      {edit&&<button type="button" disabled={busy} className="block text-red-800 underline" onClick={()=>setDeleting(!deleting)}>Delete account</button>}
+    </form>
+    {edit&&deleting&&<form className={panel+' md:col-start-2'} onSubmit={e=>{
+      e.preventDefault();
+      const data=new FormData(e.currentTarget);
+      void act(async()=>{
+        await api('account',{confirm:data.get('confirm'),password:data.get('password')||undefined},'DELETE');
+        sessionStorage.removeItem('twiggy');location.reload();
+      });
+    }}>
+      <h3 className="font-bold text-red-800">Permanently delete this account?</h3>
+      <p>This removes your profile, cart, previews and orders and signs out every session. This cannot be undone.</p>
+      <label className="block">Current password (leave blank for a guest)<input className={input} type="password" autoComplete="current-password" name="password" maxLength={128}/></label>
+      <label className="block">Type DELETE to confirm<input className={input} name="confirm" required pattern="DELETE" autoComplete="off"/></label>
+      <button disabled={busy} className="rounded-xl bg-red-800 text-white py-2 px-4">Permanently delete</button>
+      <button type="button" className="ml-4 underline" onClick={()=>setDeleting(false)}>Keep account</button>
+    </form>}</div>:<main className="max-w-6xl mx-auto p-5 grid gap-5 md:grid-cols-[1fr_340px]">
       <section className="space-y-4 min-w-0">
         <Chat refresh={refresh} busy={busy} setBusy={setBusy} status={orders[0]?.status??''}/>
         <h2 className="font-serif text-3xl pt-4">Browse nearby</h2>
@@ -168,5 +232,15 @@ export default function Commerce(){
         </div>)}
       </aside>
     </main>}
+    <footer className="mx-auto max-w-5xl p-5 text-sm">
+      <details id="privacy" className={panel}>
+        <summary className="cursor-pointer underline">Privacy notice and terms</summary>
+        <p>Use fictional details and a unique test password. This demo simulates orders. There are no charges or deliveries. Catalogue labels cannot establish allergy safety.</p>
+        <p>The app uses your email and a salted password hash for login. It stores preferences, sample address, optional coordinates, cart and orders to run the demo. Use Edit profile → Delete account to erase these records and revoke all sessions. Registered data stays until deletion. New guest records are queued for removal after 24 hours, on the next guest signup.</p>
+        <p>Your tab stores a session token valid for up to 24 hours. Log out on shared devices. Chat context lasts up to 30 minutes of inactivity. Traffic limits use hashed identifiers. The hosting and database providers may separately retain access logs or backups.</p>
+        <p>Optional keyword search sends only the unmatched message to the configured AI provider if you opt in. Provider retention may differ and account deletion cannot erase provider logs. Never enter secrets or real personal information. No advertising or analytics scripts are used.</p>
+        <p>Use the sandbox only for your own test accounts. For help or privacy requests, contact the <a className="underline" href="https://github.com/UTSAV-22-DEV" rel="noreferrer">project maintainer</a>. Keep private information out of public issues.</p>
+      </details>
+    </footer>
   </div>
 }
