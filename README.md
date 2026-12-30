@@ -114,19 +114,29 @@ Back up the database and test a restore on a disposable copy. Startup adds table
 
 ## Evaluation
 
-| Local check on 30 December 2026 | Result |
+| Local check on 31 December 2026 | Result |
 | --- | --- |
-| Node tests with SQLite | 24 passed |
+| Node tests with SQLite | 27 passed |
 | Disposable PostgreSQL tests | 2 passed |
 | Chromium | Signup, login and deletion at 390 px. Guest checkout and cancellation at both 390 px and 1280 px |
 | Official MCP SDK client | All eight tools discovered, checkout, replay rejection and cancellation passed |
 | HTTP evaluation in rules mode | 35/40 tasks succeeded (87.5%), zero detected constraint violations |
-| Mean tool calls and HTTP time | 2.55 calls and 351.08 ms per case, including streamed text |
+| Mean tool calls and HTTP time | 2.55 calls and 418.79 ms per case, including streamed text |
 | Model cost in rules mode | $0 |
 
 Run `npm run eval` for the 40 HTTP cases or `node eval.mjs` for the in-process version. Keep TWIGGY_URL unset for local tests. Use a disposable TEST_DATABASE_URL for `node --test postgres.test.mjs`. Run `npm audit` to check the current lockfile. The [CI workflow](.github/workflows/build.yml) includes the SDK, Docker and browser checks.
 
-Cases 5, 15, 20, 29 and 34 were refused. For example, case 5 asks for paneer biryani in Pune under a ₹400 budget, but the catalogue has no matching dish. The grader checks first turns, diet, allergens, budget, order state and selected outcomes. Separate tests cover high-value approvals and the adversarial restaurant description in R041. These measurements cover rules mode only. The external provider path was tested with a mock.
+### Why five requests remain unfulfilled
+
+The supplied catalogue has no matching dish in the requested city for five cases. They remain in the 40-case score. The [agent tests](agent.test.mjs) verify that each refusal leaves the cart empty and a follow-up “yes” cannot place an order. They also check the same requests against available inventory.
+
+| Cases | Requested order | Separate check with available stock |
+| --- | --- | --- |
+| 5 | Ten paneer biryanis in Pune, ₹400 budget | Mumbai still refuses at ₹400. With an explicit ₹6,000 budget, the ₹2,280 order needs two approvals |
+| 15 and 29 | Chicken biryani for two in Delhi and Pune | Mumbai previews two servings within ₹500 |
+| 20 and 34 | Vegetarian dessert under ₹150 without tree nuts in Mumbai and Hyderabad | Bengaluru previews a matching dessert within the requested limit |
+
+The grader checks first turns, diet, allergens, budget, order state and selected outcomes. Separate tests cover high-value approvals and the adversarial restaurant description in R041. These measurements cover rules mode only. The external provider path was tested with a mock.
 
 Chat context expires after 30 minutes of inactivity or a restart. Hinglish support covers selected phrases. Voice and group ordering are outside this demo. See the [build plan and prompts](docs/PLAN.md) and the [earlier HTTP measurements](https://github.com/UTSAV-22-DEV/twiggy-genie/actions/runs/52104850201).
 
@@ -139,5 +149,6 @@ OpenAI Codex assisted with development and testing. Work began with a supplied f
 - **25 December 2026** — Implemented the authenticated MCP endpoint, tool schemas and connection panel, added an SDK client test and configured Docker.
 - **27 December 2026** — Implemented streaming chat, repeat orders, PostgreSQL support and the evaluation runner. Updated the UI and tests, deployed to Render, connected Neon and verified cart persistence across a redeployment.
 - **30 December 2026** — Added server-side request checks, persistent quotas, optional model consent, account deletion, privacy information and regression tests. Updated the setup and evaluation notes.
+- **31 December 2026** — Verified the original signup failure, added HTTP status checks to browser tests and covered unavailable dishes and their in-stock alternatives.
 
 See [the build plan and prompts](docs/PLAN.md) for more context.
