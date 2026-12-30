@@ -2,6 +2,11 @@ import {invoke} from './mcp.mjs';
 import {createHash} from 'node:crypto';
 
 const sessions=new Map();
+function expireSessions(){
+  const now=Date.now();
+  for(const [id,s] of sessions)if(!s.busy&&s.until<=now)sessions.delete(id);
+}
+setInterval(expireSessions,60000).unref();
 const aliases={peanut:'peanut',nuts:'tree_nut',cashew:'tree_nut',almond:'tree_nut',dairy:'dairy',milk:'dairy',egg:'egg',gluten:'gluten',soy:'soy',shellfish:'shellfish'};
 const numbers={one:1,two:2,three:3,four:4,do:2,ek:1};
 const terms=/chicken biryani|paneer biryani|egg fried rice|prawn curry|masala dosa|pav bhaji|fried rice|butter chicken|chole bhature|gulab jamun|biryani|paneer|dosa|idli|salad|dessert|chinese|pizza|burger|thali|chicken|prawn|noodles|rice|fish|dal|brownie|khichdi|south indian|north indian|healthy|chaat|sambar|roll|paratha|mutton|vada|sushi/i;
@@ -9,25 +14,41 @@ const approval=/^(yes|confirm|go ahead|place it|haan|ha|yes please|confirm again
 const money=n=>'₹'+n;
 
 // A model may narrow the search. It never receives checkout authority or credentials.
-async function modelSearch(text){
+async function modelSearch(service,token,text,ip){
   if(!process.env.LLM_API_KEY || !process.env.LLM_MODEL)return '';
-  const response=await fetch(process.env.LLM_URL||'https://api.openai.com/v1/chat/completions',{
+  const endpoint=new URL(process.env.LLM_URL||'https://api.openai.com/v1/chat/completions');
+  if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash)return '';
+  if(/@|https?:|\d[\d +-]{7,}|bearer |password|api.key|sk-|[a-f0-9]{32}/i.test(text))return '';
+  await service.protection.model(token,ip);
+  const response=await fetch(endpoint,{
     method:'POST',signal:AbortSignal.timeout(7000),redirect:'error',
     headers:{Authorization:'Bearer '+process.env.LLM_API_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify({model:process.env.LLM_MODEL,messages:[{role:'system',content:'Extract the requested dish or cuisine in English. Use an empty query when ambiguous.'},{role:'user',content:text}],
+    body:JSON.stringify({model:process.env.LLM_MODEL,max_completion_tokens:128,messages:[{role:'system',content:'Extract the requested dish or cuisine in English. Use an empty query when ambiguous.'},{role:'user',content:text}],
       tools:[{type:'function',function:{name:'search_restaurants',description:'Suggest a dish keyword',parameters:{type:'object',properties:{q:{type:'string'}},required:['q']}}}],tool_choice:'required'})
   });
-  if(!response.ok)return '';
-  const f=(await response.json()).choices[0].message.tool_calls[0].function;
+  if(!response.ok){await response.body?.cancel();return ''}
+  const chunks=[];
+  let size=0;
+  for await(const chunk of response.body){
+    size+=chunk.byteLength;
+    if(size>16384)return '';
+    chunks.push(chunk);
+  }
+  const f=JSON.parse(Buffer.concat(chunks).toString('utf8')).choices[0].message.tool_calls[0].function;
   const q=JSON.parse(f.arguments).q;
-  return f.name==='search_restaurants'&&typeof q==='string'&&q.length<=80?q:'';
+  return f.name==='search_restaurants'&&typeof q==='string'&&/^[a-zA-Z][a-zA-Z '&-]{0,79}$/.test(q)?q:'';
 }
 
-export async function turn(service,token,text,emit=()=>{}){
+export function forgetSessions(hashes){
+  for(const hash of hashes)sessions.delete(hash);
+}
+
+export async function turn(service,token,text,emit=()=>{},{allowModel=false,ip}={}){
+  if(typeof text!=='string'||!text.trim()||text.length>1000)throw Error('Invalid message');
   const p=await service.call('GET','/api/profile',{},token);
   const key=createHash('sha256').update(token).digest('hex');
   const now=Date.now();
-  for(const [id,s] of sessions)if(!s.busy&&s.until<now)sessions.delete(id);
+  if(sessions.get(key)?.until<=now&&!sessions.get(key)?.busy)sessions.delete(key);
   const s=sessions.get(key)??{filters:{},busy:false};
   if(s.busy)throw Object.assign(Error('A request is already running'),{status:409});
   s.busy=true;s.until=now+1800000;sessions.set(key,s);
@@ -62,7 +83,7 @@ export async function turn(service,token,text,emit=()=>{}){
     }
     s.pending=null;
     if(/^(no|stop|nope|cancel|nahi)[.! ]*$/.test(q))return reply('stop','Checkout stopped. Your cart is unchanged.');
-    if(/^(track|status|where is|cancel my order|cancel order)/.test(q)){
+    if(/^(track|status|where is)/.test(q)||/^cancel (my )?order[.! ]*$/.test(q)){
       const id=s.order??(await service.call('GET','/api/orders',{},token))[0]?.id;
       if(!id)return reply('ask','No orders yet. What would you like to eat?');
       const order=await call(q.startsWith('cancel')?'cancel_order':'track_order',{order_id:id});
@@ -113,7 +134,7 @@ export async function turn(service,token,text,emit=()=>{}){
     }
     if(/^(?:order |get )?(?:my |the )?usual[.!? ]*$/.test(q)){
       if(cart.items.length)return reply('ask','Your cart has items. Would you like to clear it first?');
-      const past=(await service.call('GET','/api/orders',{},token)).find(o=>o.status!=='CANCELLED'&&o.city===p.city);
+      const past=await service.call('GET','/internal/usual',{},token);
       if(!past)return reply('ask','No previous order here yet. What would you like?');
       if(past.items.length!==1)return reply('ask','Your last order had several dishes. Which one should I repeat?');
       const old=past.items[0];
@@ -133,7 +154,7 @@ export async function turn(service,token,text,emit=()=>{}){
     const from=q.match(/\bfrom (.+?)(?:,|$)/)?.[1];
     if(from)name=from;
     if(!name&&!swap&&!/spicy|teekh|tikha|jain|lunch|dinner|breakfast|meal|vegetarian|food|under|light|kuch/.test(q)){
-      if(!/something nice|surprise me/.test(q))name=await modelSearch(text).catch(()=>'');
+      if(allowModel&&ip&&!/something nice|surprise me/.test(q))name=await modelSearch(service,token,text,ip).catch(()=>'');
       if(!name)return reply('ask','What dish or cuisine are you in the mood for?');
     }
     const count=swap&&!qty?item.quantity:quantity;

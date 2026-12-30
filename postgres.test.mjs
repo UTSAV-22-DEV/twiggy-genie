@@ -21,3 +21,22 @@ test('Postgres survives reconnect and only one checkout wins', {skip:!process.en
   assert.equal(results.find(r=>r.status==='rejected').reason.status,409);
   assert.equal((await store.call('GET','/api/orders',{},token)).length,1);
 });
+
+test('Postgres enforces request quotas, repeat lookup and account removal', {skip:!process.env.TEST_DATABASE_URL},async t=>{
+  const service=commerce(await postgres(process.env.TEST_DATABASE_URL),'data/raw/twiggy_genie_v1');
+  t.after(()=>service.close());
+  const {token}=await service.call('POST','/api/eval/token',{diet:'veg',allergens:[],city:'Bengaluru',budget:500});
+  const ip=randomUUID();
+  const {challenge}=await service.protection.challenge();
+  assert.ok(challenge);
+  await service.protection.admit(ip,'/api/cart',{},token);
+  for(let i=0;i<10;i++)await service.protection.model(token,ip);
+  await assert.rejects(service.protection.model(token,ip),{status:429});
+  await service.call('PUT','/api/cart',{dish_id:'D0001',quantity:1},token);
+  const {confirmation_id}=await service.call('POST','/api/preview',{},token);
+  await service.call('POST','/api/orders',{confirmation_id},token);
+  const usual=await service.call('GET','/internal/usual',{},token);
+  assert.equal(usual.items[0].id,'D0001');
+  await service.call('DELETE','/api/account',{confirm:'DELETE'},token);
+  await assert.rejects(service.call('GET','/api/profile',{},token),{status:401});
+});

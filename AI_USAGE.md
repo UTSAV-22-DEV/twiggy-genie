@@ -6,3 +6,5 @@
 - 25 December · OpenAI Codex implemented the authenticated MCP transport, schemas, client smoke test, UI connection panel and container setup.
 
 - 27 December · OpenAI Codex implemented chat, the evaluation runner, UI changes and tests.
+
+- 30 December · OpenAI Codex reviewed application controls, added request validation, database quotas, model consent, account deletion and privacy UI, tested the changes locally and refreshed the README.

@@ -1,92 +1,134 @@
 # Twiggy Genie
 
-Food ordering sandbox for India AI Open. The default React screen talks to a Node 24 commerce API. Sign up with sample details, search the official catalogue, adjust quantities, preview, confirm and track a simulated delivery.
+[Try the demo](https://twiggy-genie-utsav.onrender.com) · [Run locally](#run-locally) · [Connect an MCP client](#connect-an-mcp-client) · [Evaluation](#evaluation) · [Architecture](ARCHITECTURE.md)
 
-**Status, 27 December** · Accounts, profiles, bearer authentication, menus, cart, order previews, cancellation and tracking are implemented. Use Try as guest for an isolated Bengaluru vegetarian profile with peanut excluded and a ₹500 budget. The current chat shares the MCP handlers with external clients. The authenticated Streamable HTTP /mcp endpoint exposes all eight tools. [Open the live app](https://twiggy-genie-utsav.onrender.com) or connect to https://twiggy-genie-utsav.onrender.com/mcp. Free hosting can take time to wake up. Use sample details only. Unless DATABASE_URL is configured, accounts and orders reset when the free instance sleeps or restarts. Say “order my usual” with an empty cart to preview the last non-cancelled single-dish order in your city. Multi-item orders require clarification.
+Twiggy Genie is a food-ordering sandbox for India AI Open. Ask for **“Something spicy under ₹300, vegetarian, no peanuts”** and review a priced cart before placing a simulated order. The React app, the chat agent and eight Model Context Protocol (MCP) tools share one Node.js commerce service.
 
-## Run on Fedora or Linux
+**120 restaurants · 3,000 dishes · 6 cities · 40 evaluation cases**
 
-Use Node 24.12 or newer in the 24.x line, npm, bash, curl, sha256sum and unzip.
+Use fictional details. The app never charges money or sends a delivery. Allergen filters depend on catalogue labels and cannot establish whether real food is safe.
+
+## Take a one-minute tour
+
+1. Choose **Try as guest** for an isolated Bengaluru profile with a ₹500 budget, vegetarian food and peanuts excluded. The hosted demo may take a moment to wake up.
+2. Search for **Mysore Masala Dosa** at **Chaat Hub 1** and add one for ₹343. Or ask Genie for a dish in English or one of the supported Hinglish phrases.
+3. Review the items, total and destination. Confirm or stop. A preview lasts five minutes. Editing the cart or profile invalidates it. Orders above ₹2,000 need a second approval of the exact amount.
+4. Cancel within the first minute or watch the status change every 30 seconds. With an empty cart, try **“order my usual”** to recheck the last non-cancelled order in your city. Genie asks which dish to repeat if that order had several.
+
+## Run locally
+
+Use Node.js 24.12 or newer in the 24.x line, npm, Bash, curl, sha256sum and unzip.
 
 ```sh
-npm ci
+git clone https://github.com/UTSAV-22-DEV/twiggy-genie.git
+cd twiggy-genie
+npm ci --ignore-scripts
 bash dataset.sh
 npm test
 npm run build
 npm start
 ```
 
-Open http://127.0.0.1:3000. If you already have the organizer ZIP, replace the second command with `bash dataset.sh ~/Downloads/1797832421911-twiggy_genie_v1.zip`. The script verifies the original archive before extracting the JSON. It does not publish the dataset. For development keep npm start running and run npm run dev in another terminal. Vite proxies /api.
+Open [127.0.0.1:3000](http://127.0.0.1:3000). For hot reload, leave the API running and run `npm run dev` in another terminal. Vite proxies `/api` and `/mcp`.
 
-Use a disposable email, sample address and a unique test password (10–128 characters). There is no shared login. Try Bengaluru, veg, peanut and ₹500. Search Mysore Masala Dosa at Chaat Hub 1, preview one at ₹343 and confirm. Cancel within the first minute or watch four 30-second transitions. Edit profile clears the cart and previews. No real payment or delivery occurs.
+The dataset script checks the organizer archive's SHA-256 digest and validates the extracted records. To use an existing download, run `bash dataset.sh ~/Downloads/1797832421911-twiggy_genie_v1.zip`. Keep the archive and extracted catalogue out of Git.
 
-## Evaluator access
+SQLite is the default. No model key is needed. Export settings in the shell or use your host's secret manager. [The example configuration](.env.example) lists the available names.
 
-```sh
-curl -sS https://twiggy-genie-utsav.onrender.com/api/eval/token \\
-  -H 'Content-Type: application/json' \\
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-```
+## Evaluator and API access
 
-Each call returns a fresh account and a token in the token field. Use Authorization: Bearer TOKEN on subsequent API requests. Sessions last 24 hours. Keep tokens private. The MCP transport uses the same identity.
-
-| Method | Route | Input |
-| --- | --- | --- |
-| POST | /api/signup, /api/login, /api/logout | Signup takes profile, address, email and password. Login takes email and password. Logout uses the bearer. |
-| GET, PUT | /api/profile | Full replacement with optional lat and lng |
-| GET | /api/restaurants | q, cuisine, min_rating, max_price, max_eta, min_spice, veg=true |
-| GET | /api/menu | restaurant_id=R001 |
-| GET, PUT | /api/cart | PUT sets dish_id and absolute quantity, zero removes |
-| POST | /api/preview | Empty JSON object |
-| GET, POST | /api/orders | POST uses confirmation_id. On confirm_again, ask the user again and send confirm_amount with the same ID. |
-| GET, POST | /api/track (GET), /api/cancel (POST) | order_id |
-
-## MCP client
-
-Use the **MCP connection** button after signing in to copy the token or discover the actual tools. In MCP Inspector select Streamable HTTP and enter the URL http://127.0.0.1:3000/mcp. Add the header Authorization: Bearer TOKEN using the value from signup or the eval endpoint. The token is valid for 24 hours.
-
-Launch Inspector with `npx @modelcontextprotocol/inspector`. Do not paste your token into logs or source files. To test with the official TypeScript SDK client:
+For a local check, capture a fresh guest session without printing the token. This example uses Bash and Node.
 
 ```sh
-npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.0
-node mcp-client-smoke.mjs
-# Optional: TWIGGY_URL=https://YOUR_HOST node mcp-client-smoke.mjs
+base=http://127.0.0.1:3000
+token=$(curl -fsS "$base/api/eval/token" \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' |
+  node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).token')
+curl -fsS "$base/api/cart" -H "Authorization: Bearer $token"
+unset token
 ```
 
-Start with tools/list, then get_menu with restaurant_id R001; add_to_cart with dish_id D0001 and quantity 1; view_cart; preview_order; show the preview to the user and ask permission; place_order with the returned confirmation_id; track_order with order_id; cancel_order. Tool arguments and structured results are validated against published JSON schemas. A blocked operation returns isError and does not mutate the cart. The eight tool names are exact. add_to_cart sets an absolute quantity; quantity zero removes; replace_dish_id atomically swaps. Search can narrow with exclude_allergens, diet, max_eta, min_spice and max_spice. The user's stored restrictions remain enforced even when no search was performed. Additional one-turn user constraints still need to be carried through by the agent.
+The guest route assigns a new ordinary account. Each token expires after 24 hours. Use `Authorization: Bearer <token>` on private requests. Keep credentials out of logs, screenshots and source control. Send JSON bodies with `Content-Type: application/json`. The server caps bodies at 16 KiB and rejects unexpected REST fields and duplicate query parameters.
 
-The endpoint uses stateless JSON responses over Streamable HTTP, supports 2025-03-26, 2025-06-18 and 2025-11-25, and checks bearer authentication on every request. It deliberately omits SSE and server-initiated requests. If calling from a browser, add its exact origin to MCP_ALLOWED_ORIGINS (comma-separated); local development origins are allowed. Use a local Inspector proxy and HTTPS on public deployments. An external MCP client is responsible for obtaining human consent; a token alone cannot prove a human saw the preview.
+| Method and path | What to send or expect |
+| --- | --- |
+| GET `/health` | Public readiness response |
+| GET `/api/signup-challenge` | Fetch a one-use form challenge, valid from 1.2 seconds through 10 minutes after issue |
+| POST `/api/signup` | Challenge, email, a unique 10–128 character test password and a profile with a sample address. Leave the website field empty |
+| POST `/api/login` or `/api/logout` | Login takes email and password. Logout takes an empty object and revokes the current bearer |
+| GET or PUT `/api/profile` | City, address, diet, allergens, budget and optional lat/lng. Saving clears the cart and previews |
+| GET `/api/restaurants` or `/api/menu` | Filter by q, cuisine, diet, veg, exclude_allergens, min_rating, max_price, max_eta, min_spice or max_spice. Menu takes restaurant_id, e.g. R001 |
+| GET or PUT `/api/cart` | Set dish_id and absolute quantity. Zero removes. Optional replace_dish_id swaps atomically |
+| POST `/api/preview` | Send an empty object to get the current quote and single-use confirmation_id |
+| POST `/api/orders` | Send confirmation_id. If confirm_again is true, ask again and supply confirm_amount with the same ID |
+| GET `/api/orders` or `/api/order-events` | Address-free history or authenticated server-sent events. History and restaurant lists support limit (1–50) and offset |
+| GET `/api/track` or POST `/api/cancel` | An order_id belonging to the signed-in user |
+| POST `/api/chat` | Text up to 1,000 characters in the text field. Optional allow_model defaults to false. Returns newline-delimited JSON |
+| DELETE `/api/account` | Send confirm set to DELETE and the current password for a registered account. This permanently removes the account |
 
-## Container deployment
+## Connect an MCP client
+
+After signing in, open **MCP connection → Discover live tools**. For a trusted external client, choose Streamable HTTP, use the same bearer and connect to [local MCP](http://127.0.0.1:3000/mcp) or [hosted MCP](https://twiggy-genie-utsav.onrender.com/mcp).
+
+| Stage | Tools |
+| --- | --- |
+| Browse | `search_restaurants`, `get_menu` |
+| Edit | `add_to_cart`, `view_cart` |
+| Check out | `preview_order`, `place_order` |
+| Follow up | `track_order`, `cancel_order` |
+
+Call `tools/list` for schemas. Try menu R001 and dish D0001. Present the preview and obtain explicit approval before calling `place_order`. The client must carry forward request-specific constraints and collect human consent. The server enforces stored dietary restrictions, allergens, budget, order ownership and the confirmation sequence.
+
+The stateless endpoint supports protocol versions 2025-03-26, 2025-06-18 and 2025-11-25. It returns JSON and does not initiate requests. Order events use a separate REST stream.
+
+## Security and privacy
+
+- **Accounts** use salted scrypt password hashes and random bearer tokens. The database stores token digests. The browser keeps its token in sessionStorage, so scripts running in the page can read it. Log out on shared devices.
+- **Data ownership** comes from the session. A transaction checks the cart version, consumes the preview, creates the order and clears the cart. Lists omit delivery addresses. The UI displays the latest 50 orders.
+- **Deletion** is under **Edit profile → Delete account**. It removes the profile, cart, previews, orders and sessions together. Registered data stays until deletion. New guest data becomes eligible for cleanup after 24 hours. Each new guest signup clears up to 25 expired guest accounts created under this policy. Provider logs and backups follow separate retention policies.
+- **Abuse controls** use database-backed counters for IP addresses and accounts, plus a short-lived form challenge and a hidden field on signup. Chat allows 15 turns per account per minute. The server limits each account to two simultaneous order streams. Hidden tabs pause updates and reconnects back off.
+- **Model assistance** is optional. Configure LLM_API_KEY, LLM_MODEL and a trusted HTTPS LLM_URL on the server. A user must opt in before an unmatched message can go to the provider. Only a short search keyword is accepted back. Calls have a seven-second timeout, a 128-token completion limit and a 16 KiB response cap. Daily limits are 10 attempts per account, 30 per source IP and 200 across the service. Configure a separate provider spending cap and review retention before enabling this feature.
+- **Reporting** — Contact the [maintainer](https://github.com/UTSAV-22-DEV) privately about sensitive issues. Keep tokens, addresses and private audit notes out of public issues. If a credential leaks, identify it, revoke it, replace it everywhere it was used, redeploy affected services and check usage and billing.
+
+## Deploy
 
 ```sh
 podman build -t twiggy-genie .
 podman volume create twiggy-state
-podman run --rm -p 127.0.0.1:3000:3000 -v twiggy-state:/app/state:U twiggy-genie
+podman run --rm -p 127.0.0.1:3000:3000 \
+  -e MCP_ALLOWED_ORIGINS=http://127.0.0.1:3000 \
+  -v twiggy-state:/app/state:U twiggy-genie
 ```
 
-On Render choose Docker, Free, one instance and health path `/health`. Set MCP_ALLOWED_ORIGINS to the exact public HTTPS origin. Set DATABASE_URL privately to a PostgreSQL connection string with TLS (for Neon use sslmode=verify-full). The server initializes tables on startup. Switching databases starts with empty accounts. For local SQLite, mount a persistent volume on /app/state. Never commit a connection string.
+On Render, use the Docker runtime, one instance and health path `/health`. The container runs as a non-root user. Configure these settings before release.
 
-For a disposable PostgreSQL database, export TEST_DATABASE_URL and run `node --test postgres.test.mjs`. This writes a synthetic user and verifies reconnect and concurrent checkout. To exercise the public HTTP agent, run `TWIGGY_URL=https://twiggy-genie-utsav.onrender.com npm run eval`. This creates 40 test profiles. Remote model cost is unknown.
-
-## Verification and limits
-
-Run npm test with the dataset installed. Tests cover policy, account isolation, persistence, order state, preview reuse and HTTP authentication. Run npm run eval for the 40 official cases over HTTP, including chat streaming and inspection of each isolated account. Run node eval.mjs for the faster in-process version. No model key is needed.
-
-| In-process run, 27 December | Result |
+| Setting | Guidance |
 | --- | --- |
-| Task success | 35/40 (87.5%) |
-| Detected constraint violations | 0 |
-| Mean MCP calls | 2.55 |
-| Mean agent time | 2.69 ms excluding HTTP and display streaming |
-| Mean HTTP response time | 321.24 ms including chat streaming ([CI run](https://github.com/UTSAV-22-DEV/twiggy-genie/actions/runs/52104850201)) |
-| Model cost | $0 in rules mode |
+| DATABASE_URL | Use a private PostgreSQL connection string with verified TLS, e.g. sslmode=verify-full for Neon. Without it, mount durable storage at /app/state or expect SQLite data loss on ephemeral hosting |
+| MCP_ALLOWED_ORIGINS | Set exact comma-separated browser origins including scheme and port, without trailing slashes. Applies to REST and MCP. The server also recognizes RENDER_EXTERNAL_URL. Use HTTPS outside localhost |
+| TRUST_PROXY_HOPS | Defaults to 0, using the socket address. Only set a hop count after verifying the proxy chain and blocking direct access. Otherwise several visitors may share a quota |
+| LLM_API_KEY, LLM_MODEL, LLM_URL | Leave credentials unset for rules-only operation. Use separate test and live credentials |
 
-The grader checks diet, allergens, budget, order state and selected task outcomes. It measures first turns and treats a missing preview as failure for direct ordering requests. Cases 5, 15, 20, 29 and 34 were refused. For example, Pune has no paneer biryani in the supplied catalogue and case 5 sets a ₹400 budget. The separate high-value regression uses available dishes. Case 6 names a missing restaurant, so the grader checks refusal and an empty cart. R041 injection suppression is checked separately. Model-assisted runs report unknown cost and may vary.
+Back up the database and test a restore on a disposable copy. Startup adds tables and indexes automatically. Switching databases starts a separate set of accounts. Keep the last working deployment available for rollback. Check health, error alerts and login on staging before release. Review hosting access, MFA, backups and provider limits every quarter and before major releases.
 
-Chat uses a deterministic intent parser and the same validated tool entry point as /mcp. Optional server variables LLM_API_KEY, LLM_MODEL and LLM_URL enable an OpenAI-compatible keyword extraction tool for unfamiliar requests. Only enable this if sending unmatched messages to that provider is appropriate. This optional path has not been verified with a provider. Hinglish support covers selected phrases. Order changes stream through authenticated SSE with a five-second polling fallback. Conversation state expires after 30 minutes or a restart. There is no voice or group ordering.
+## Evaluation
 
-See [configuration](.env.example), [architecture](ARCHITECTURE.md) and [build plan and prompts](docs/PLAN.md). Export environment variables in the shell. For hosting, configure HOST=0.0.0.0 behind HTTPS and use persistent storage. Use one server instance. Keep the database and tokens out of Git.
+| Local check on 30 December 2026 | Result |
+| --- | --- |
+| Node tests with SQLite | 24 passed |
+| Disposable PostgreSQL tests | 2 passed |
+| Chromium | Signup, login and deletion at 390 px. Guest checkout and cancellation at both 390 px and 1280 px |
+| Official MCP SDK client | All eight tools discovered, checkout, replay rejection and cancellation passed |
+| HTTP evaluation in rules mode | 35/40 tasks succeeded (87.5%), zero detected constraint violations |
+| Mean tool calls and HTTP time | 2.55 calls and 351.08 ms per case, including streamed text |
+| Model cost in rules mode | $0 |
+
+Run `npm run eval` for the 40 HTTP cases or `node eval.mjs` for the in-process version. Keep TWIGGY_URL unset for local tests. Use a disposable TEST_DATABASE_URL for `node --test postgres.test.mjs`. Run `npm audit` to check the current lockfile. The [CI workflow](.github/workflows/build.yml) includes the SDK, Docker and browser checks.
+
+Cases 5, 15, 20, 29 and 34 were refused. For example, case 5 asks for paneer biryani in Pune under a ₹400 budget, but the catalogue has no matching dish. The grader checks first turns, diet, allergens, budget, order state and selected outcomes. Separate tests cover high-value approvals and the adversarial restaurant description in R041. These measurements cover rules mode only. The external provider path was tested with a mock.
+
+Chat context expires after 30 minutes of inactivity or a restart. Hinglish support covers selected phrases. Voice and group ordering are outside this demo. See the [build plan and prompts](docs/PLAN.md) and the [earlier HTTP measurements](https://github.com/UTSAV-22-DEV/twiggy-genie/actions/runs/52104850201).
 
 ## AI usage log
 
@@ -96,5 +138,6 @@ OpenAI Codex assisted with development and testing. Work began with a supplied f
 - **24 December 2026** — Implemented the commerce service, HTTP API and ordering screen, wrote tests and documented local setup.
 - **25 December 2026** — Implemented the authenticated MCP endpoint, tool schemas and connection panel, added an SDK client test and configured Docker.
 - **27 December 2026** — Implemented streaming chat, repeat orders, PostgreSQL support and the evaluation runner. Updated the UI and tests, deployed to Render, connected Neon and verified cart persistence across a redeployment.
+- **30 December 2026** — Added server-side request checks, persistent quotas, optional model consent, account deletion, privacy information and regression tests. Updated the setup and evaluation notes.
 
 See [the build plan and prompts](docs/PLAN.md) for more context.

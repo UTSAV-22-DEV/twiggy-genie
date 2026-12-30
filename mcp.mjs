@@ -1,3 +1,4 @@
+import {originAllowed} from "./guard.mjs";
 // Stateless Streamable HTTP MCP for a synchronous commerce service.
 const str=(description,extra={})=>({type:'string',description,...extra});
 const integer=(description,minimum=0,maximum=1000000)=>({type:'integer',description,minimum,maximum});
@@ -72,7 +73,10 @@ export async function dispatch(service,token,message){
   if(!message||message.jsonrpc!=='2.0'||Array.isArray(message)||typeof message.method!=='string')
     return error(null,-32600,'Invalid request');
   if(!Object.hasOwn(message,'id'))return null;
-  if(!['number','string'].includes(typeof message.id))return error(null,-32600,'Invalid id');
+  if(!(Number.isSafeInteger(message.id)||(typeof message.id==='string'&&message.id.length<=128)))
+    return error(null,-32600,'Invalid id');
+  if(message.method.length>128||(message.params!==undefined&&(!message.params||typeof message.params!=='object'||Array.isArray(message.params))))
+    return error(message.id,-32602,'Invalid params');
   const {id,method,params}=message;
   let result;
   switch(method){
@@ -81,7 +85,9 @@ export async function dispatch(service,token,message){
     case 'ping':result={};break;
     case 'tools/list':result={tools};break;
     case 'tools/call':
-      try{result=await invoke(service,token,params?.name,params?.arguments??{})}
+      if(!params||typeof params.name!=='string'||params.arguments===null||Object.keys(params).some(k=>!['name','arguments','_meta'].includes(k)))
+        return error(id,-32602,'Invalid params');
+      try{result=await invoke(service,token,params.name,params.arguments??{})}
       catch(e){return error(id,e.code??-32603,e.code?e.message:'Internal error')}
       break;
     default:return error(id,-32601,'Method not found');
@@ -90,8 +96,7 @@ export async function dispatch(service,token,message){
 }
 export async function handleMcp(service,req,res,body,token){
   const origin=req.headers.origin;
-  const allowed=['http://127.0.0.1:3000','http://localhost:3000','http://127.0.0.1:5173','http://localhost:5173',...(process.env.MCP_ALLOWED_ORIGINS??'').split(',').map(x=>x.trim()).filter(Boolean)];
-  if(origin&&!allowed.includes(origin)){res.statusCode=403;return res.end(JSON.stringify(error(null,-32600,'Origin not allowed')))}
+  if(!originAllowed(origin)){res.statusCode=403;return res.end(JSON.stringify(error(null,-32600,'Origin not allowed')))}
   try{await service.call('GET','/api/profile',{},token)}
   catch{res.statusCode=401;res.setHeader('WWW-Authenticate','Bearer');return res.end(JSON.stringify(error(null,-32001,'Invalid or expired bearer token')))}
   if(req.method!=='POST'){res.statusCode=405;res.setHeader('Allow','POST');return res.end()}

@@ -96,7 +96,7 @@ test('HTTP eval bearer round trip',{skip:process.env.SKIP_HTTP==='1'},async t=>{
   await new Promise((resolve,reject)=>app.once('error',reject).listen(0,'127.0.0.1',resolve));
   t.after(()=>app.close());
   const base='http://127.0.0.1:'+app.address().port;
-  const response=await fetch(base+'/api/eval/token',{method:'POST',body:JSON.stringify(profile)});
+  const response=await fetch(base+'/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(profile)});
   assert.equal(response.status,200);
   const {token}=await response.json();
   assert.equal((await fetch(base+'/api/cart')).status,401);

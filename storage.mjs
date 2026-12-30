@@ -1,11 +1,19 @@
 import {DatabaseSync} from 'node:sqlite';
 
 const schema = `
+CREATE TABLE IF NOT EXISTS request_limits(bucket TEXT PRIMARY KEY,hits INTEGER NOT NULL,expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS limits_expiry ON request_limits(expires);
+CREATE TABLE IF NOT EXISTS signup_forms(id TEXT PRIMARY KEY,expires BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,salt TEXT,hash BYTEA,profile TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS guest_expiry(owner TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS guest_expiry_time ON guest_expiry(expires);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,owner TEXT REFERENCES users,expires BIGINT);
 CREATE TABLE IF NOT EXISTS carts(owner TEXT PRIMARY KEY REFERENCES users,lines TEXT,version INTEGER);
 CREATE TABLE IF NOT EXISTS previews(hash TEXT PRIMARY KEY,owner TEXT REFERENCES users,version INTEGER,expires BIGINT,stage INTEGER);
 CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,owner TEXT REFERENCES users,snapshot TEXT,placed BIGINT,cancelled INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS orders_history ON orders(owner,placed DESC,id DESC);
+CREATE INDEX IF NOT EXISTS sessions_owner ON sessions(owner);
+CREATE INDEX IF NOT EXISTS previews_owner ON previews(owner);
 `;
 
 export function sqlite(file) {

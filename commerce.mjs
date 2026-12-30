@@ -1,3 +1,4 @@
+import {guard} from './guard.mjs';
 import {sqlite} from './storage.mjs';
 import { readFileSync } from 'node:fs';
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto';
@@ -41,9 +42,12 @@ function travel(p,r) {
 }
 export function commerce(file,dir,now=Date.now) {
   const db = typeof file==='string' ? sqlite(file) : file;
+  const protection=guard(db,now);
   const read=name=>JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'));
-  const restaurants = new Map(read('restaurants').map(({description,...r})=>[r.id,r]));
-  const dishes = new Map(read('dishes').map(d=>[d.id,d]));
+  const restaurants = new Map(read('restaurants').map(({id,name,city,cuisine,lat,lng,rating,open_hours,is_open,price_band})=>
+    [id,{id,name,city,cuisine,lat,lng,rating,open_hours,is_open,price_band}]));
+  const dishes = new Map(read('dishes').map(({id,restaurant_id,name,veg_type,jain_friendly,spice_level,allergens,price,prep_minutes,rating})=>
+    [id,{id,restaurant_id,name,veg_type,jain_friendly,spice_level,allergens,price,prep_minutes,rating}]));
   requireThat(restaurants.size===120 && dishes.size===3000,'Incomplete catalogue');
   const statuses=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'];
   const order=row=>({id:row.id,...JSON.parse(row.snapshot),placed:Number(row.placed),
@@ -75,6 +79,16 @@ export function commerce(file,dir,now=Date.now) {
         const result=await run('INSERT INTO users VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING',owner,email,salt,hash,JSON.stringify(p));
         requireThat(result.changes,'Email already registered',409);
       }
+      if(evaluation){
+        // Only guests issued under this policy are eligible. Existing accounts are untouched.
+        const expired=await all('SELECT owner FROM guest_expiry WHERE expires<=? ORDER BY expires LIMIT 25',now());
+        for(const {owner:guest} of expired){
+          await clearOwner(guest);
+          await run('DELETE FROM users WHERE id=? AND email IS NULL',guest);
+        }
+        await run('INSERT INTO guest_expiry VALUES(?,?)',owner,now()+86400000);
+      }
+      if(!evaluation)await run('DELETE FROM sessions WHERE owner=? AND expires<=?',owner,now());
       const fresh=id();
       await run('INSERT INTO sessions VALUES(?,?,?)',digest(fresh),owner,now()+86400000);
       return {token:fresh};
@@ -82,6 +96,12 @@ export function commerce(file,dir,now=Date.now) {
     const user=await get('SELECT users.* FROM sessions JOIN users ON users.id=sessions.owner WHERE sessions.hash=? AND expires>?'+lock,digest(token),now());
     requireThat(user,'Sign in required',401);
     const uid=user.id,p=JSON.parse(user.profile);
+    async function clearOwner(owner){
+      await run('DELETE FROM previews WHERE owner=?',owner);
+      await run('DELETE FROM carts WHERE owner=?',owner);
+      await run('DELETE FROM orders WHERE owner=?',owner);
+      await run('DELETE FROM sessions WHERE owner=?',owner);
+    }
     const cart=await get('SELECT * FROM carts WHERE owner=?',uid)??{version:0,lines:'[]'};
     const lines=JSON.parse(cart.lines);
     async function save(items) {
@@ -101,6 +121,17 @@ export function commerce(file,dir,now=Date.now) {
       return {items:rows,total,eta:Math.max(0,...rows.map(d=>d.eta))};
     }
     switch(route) {
+      case 'DELETE /api/account': {
+        requireThat(b.confirm==='DELETE','Deletion must be confirmed');
+        if(user.hash){
+          requireThat(typeof b.password==='string'&&b.password.length>=10&&b.password.length<=128&&
+            timingSafeEqual(await derive(b.password,user.salt),user.hash),'Invalid password',403);
+        }
+        const sessions=await all('SELECT hash FROM sessions WHERE owner=?',uid);
+        await clearOwner(uid);
+        await run('DELETE FROM users WHERE id=?',uid);
+        return {revoked:sessions.map(s=>s.hash)};
+      }
       case 'POST /api/logout':
         await run('DELETE FROM sessions WHERE hash=?',digest(token));return {ok:true};
       case 'GET /api/profile': return p;
@@ -133,7 +164,8 @@ export function commerce(file,dir,now=Date.now) {
           if(options.length || menu)results.push({...r,dishes:options});
         }
         if(menu)requireThat(results.length,'Restaurant outside delivery city',404);
-        return menu?results[0]:results;
+        const start=b.offset??0;
+        return menu?results[0]:results.slice(start,start+(b.limit??120));
       }
       case 'GET /api/cart':return quote(lines);
       case 'PUT /api/cart': {
@@ -173,7 +205,15 @@ export function commerce(file,dir,now=Date.now) {
         await save([]);
         return order(await get('SELECT * FROM orders WHERE owner=? AND id=?',uid,oid));
       }
-      case 'GET /api/orders':return (await all('SELECT * FROM orders WHERE owner=? ORDER BY placed DESC',uid)).map(order);
+      case 'GET /api/orders': {
+        const rows=await all('SELECT * FROM orders WHERE owner=? ORDER BY placed DESC,id DESC LIMIT ? OFFSET ?',uid,b.limit??50,b.offset??0);
+        return rows.map(row=>{const {address,...summary}=order(row);return summary});
+      }
+      case 'GET /internal/usual': {
+        // Kept internal so paging the history cannot change repeat-order semantics.
+        const rows=await all('SELECT snapshot FROM orders WHERE owner=? AND cancelled=0 AND '+(lock?"snapshot::jsonb->>'city'":"json_extract(snapshot,'$.city')")+'=? ORDER BY placed DESC,id DESC LIMIT 1',uid,p.city);
+        return rows[0] && JSON.parse(rows[0].snapshot);
+      }
       case 'POST /api/cancel':
       case 'GET /api/track': {
         requireThat(typeof b.order_id==='string','Missing order ID');
@@ -189,5 +229,5 @@ export function commerce(file,dir,now=Date.now) {
       default:requireThat(false,'Missing route',404);
     }
   }
-  return {call,close:()=>db.close()};
+  return {call,protection,close:()=>db.close()};
 }

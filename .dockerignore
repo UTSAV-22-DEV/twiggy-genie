@@ -6,3 +6,5 @@ data/raw
 *.zip
 .env*
 *.tsbuildinfo
+
+AUDIT.md

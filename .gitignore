@@ -11,3 +11,5 @@ data/raw/
 
 *.sqlite*
 node_modules
+
+AUDIT.md
